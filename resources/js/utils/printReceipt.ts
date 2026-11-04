@@ -71,7 +71,7 @@ function buildReceiptHTML(o: ReceiptData, paperWidth: string): string {
   .small{font-size:9px;} .total{font-size:13px;font-weight:bold;}
 </style></head><body>
   <div class="center bold large">LOAD CAFE</div>
-  <div class="center muted" style="font-size:9px;">Filipino Grill Restaurant</div>
+  <div class="center muted" style="font-size:9px;">Premium Coffee Shop</div>
   <hr>
   <div class="center xlarge">${o.queueNumber ? '#' + o.queueNumber : 'Order #' + o.orderId}</div>
   <div class="center muted" style="font-size:9px;">${dateStr} &nbsp; ${timeStr}</div>

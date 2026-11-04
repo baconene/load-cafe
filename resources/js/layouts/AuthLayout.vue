@@ -35,9 +35,9 @@ const brandName = ((page.props as any).brandName as string | null) ?? 'Load Cafe
 
             <!-- Hero text -->
             <div class="relative z-10 space-y-4">
-                <p class="text-orange-400 text-sm font-semibold uppercase tracking-widest">Restaurant POS</p>
+                <p class="text-orange-400 text-sm font-semibold uppercase tracking-widest">Cafe POS</p>
                 <h1 class="text-4xl font-black text-white leading-tight">
-                    Your Grill,<br/>
+                    Your Cafe,<br/>
                     <span class="text-orange-400">Your Way.</span>
                 </h1>
                 <p class="text-zinc-400 text-base leading-relaxed max-w-xs">
