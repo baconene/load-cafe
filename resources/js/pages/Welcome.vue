@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, Link, usePage } from '@inertiajs/vue3'
 import { dashboard } from '@/routes'
+import FeaturedDrinks from '@/components/home/FeaturedDrinks.vue'
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { Search, X, ChevronRight, ChevronLeft, Menu as MenuIcon, ArrowLeft, Coffee, MapPin, Sun, Heart, ArrowUpRight, Clock3 } from 'lucide-vue-next'
 
@@ -193,7 +194,7 @@ onUnmounted(() => {
                         <h1>Good day?<br /><em>Coffee.</em><br />Bad day?<br /><em>Coffee.</em></h1>
                         <p class="hero-description">Whatever kind of day you're having, there's always room for a good cup. Come find us at the plaza.</p>
                         <div class="hero-actions">
-                            <a href="#menu" class="button-warm">Find your drink <ArrowUpRight :size="18" aria-hidden="true" /></a>
+                            <a href="#featured" class="button-warm">Find your drink <ArrowUpRight :size="18" aria-hidden="true" /></a>
                             <a href="#find-us" class="button-outline">Come say hello <ChevronRight :size="17" aria-hidden="true" /></a>
                         </div>
                         <div class="hero-signoff"><Coffee :size="17" aria-hidden="true" /><span>Hot, iced, and made for your kind of day.</span></div>
@@ -216,6 +217,8 @@ onUnmounted(() => {
             <div class="ticker-strip" aria-label="The Load Cafe experience">
                 <div class="page-wrap ticker-content"><span>YOUR EVERYDAY COFFEE FIX</span><span class="asterisk">✳</span><span>HOT OR ICED</span><span class="asterisk">✳</span><span>SEE YOU AT THE PLAZA</span></div>
             </div>
+
+            <FeaturedDrinks :categories="categories" @select="openProduct" />
 
             <!-- LIVE MENU -->
             <section id="menu" class="menu-section">
