@@ -87,6 +87,13 @@ Route::get('menu/{id}', [MenuController::class, 'show'])
     ->where('id', '[0-9]+')
     ->name('menu.show');
 
+// Reward QR link opened by a phone camera. Not in the staff group below so that
+// anyone who isn't a cashier/admin is sent to the homepage instead of a login/403.
+Route::get('promos/redeem/{promoEvent}/{customer}', [\App\Http\Controllers\PromoRedeemController::class, 'show'])
+    ->whereNumber(['promoEvent', 'customer'])
+    ->middleware(\App\Http\Middleware\StaffOnlyQrLink::class)
+    ->name('promos.redeem.show');
+
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::inertia('deposit-control', 'DepositControlPage')
         ->name('deposit-control.index')->middleware('role:cashier|admin|auditor');
@@ -166,8 +173,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->middleware('throttle:60,1')->name('promos.redeem.lookup');
         Route::post('promos/redeem/approve', [\App\Http\Controllers\PromoRedeemController::class, 'approve'])
             ->middleware('throttle:30,1')->name('promos.redeem.approve');
-        Route::get('promos/redeem/{promoEvent}/{customer}', [\App\Http\Controllers\PromoRedeemController::class, 'show'])
-            ->whereNumber(['promoEvent', 'customer'])->name('promos.redeem.show');
         Route::post('promos/redeem/{promoEvent}/{customer}', [\App\Http\Controllers\PromoRedeemController::class, 'store'])
             ->whereNumber(['promoEvent', 'customer'])->middleware('throttle:30,1')->name('promos.redeem.store');
     });

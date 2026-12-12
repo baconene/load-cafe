@@ -42,6 +42,8 @@ class WelcomeController extends Controller
 
         return Inertia::render('Welcome', [
             'canRegister'      => Features::enabled(Features::registration()),
+            // One-time note, e.g. after a guest scans a staff-only reward QR
+            'notice'           => session('notice'),
             'banners'          => $active->where('type', 'banner')->values(),
             'promos'           => $active->where('type', 'promo')->values(),
             'categories'       => $categories,

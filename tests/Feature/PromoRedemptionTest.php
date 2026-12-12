@@ -66,6 +66,7 @@ class PromoRedemptionTest extends TestCase
             $url = $page->toArray()['props']['cards'][0]['redeem_url'];
         });
         app('auth')->forgetGuards();
+        app('auth')->shouldUse('web'); // actingAs(..., 'customer') switched the default guard
 
         $this->assertNotNull($url);
 
@@ -166,8 +167,6 @@ class PromoRedemptionTest extends TestCase
     {
         $this->giveStamps(10);
         $url = $this->qrUrl();
-
-        $this->get($url)->assertRedirect(route('login')); // not signed in
 
         $kitchen = User::factory()->create();
         $kitchen->assignRole('kitchen');
@@ -290,5 +289,40 @@ class PromoRedemptionTest extends TestCase
         foreach ([url($signed), "{$this->event->id}-{$this->customer->id}-ABCDEFGH"] as $old) {
             $this->actingAs($this->cashier)->postJson('/promos/redeem/lookup', ['code' => $old])->assertStatus(422);
         }
+    }
+
+    public function test_unauthorized_qr_scans_go_to_the_homepage(): void
+    {
+        $this->giveStamps(10);
+        $url = $this->qrUrl();
+
+        // Guest (e.g. the customer scanning their own QR with a phone camera)
+        $this->get($url)->assertRedirect(route('home'))->assertSessionHas('notice.title', 'This QR is for our staff');
+        $this->get(route('home'))->assertInertia(fn ($page) => $page->component('Welcome')->where('notice.title', 'This QR is for our staff'));
+        // The note shows once
+        $this->get(route('home'))->assertInertia(fn ($page) => $page->where('notice', null));
+
+        // Signed-in customer
+        $this->post(route('customer.login.store'), ['email' => 'ana@example.com', 'password' => 'secret-pass']);
+        $this->get($url)->assertRedirect(route('home'));
+        $this->post(route('customer.logout'));
+
+        // Staff without the cashier/admin role
+        $kitchen = User::factory()->create();
+        $kitchen->assignRole('kitchen');
+        $this->actingAs($kitchen)->get($url)->assertRedirect(route('home'));
+        $this->assertSame(0, PromoRedemption::count());
+    }
+
+    public function test_cashier_who_logs_in_after_scanning_returns_to_the_reward(): void
+    {
+        $this->giveStamps(10);
+        $url = $this->qrUrl();
+        $this->cashier->forceFill(['password' => 'password'])->save();
+
+        $this->get($url)->assertRedirect(route('home'));               // not logged in yet
+        $this->post('/signin', ['email' => $this->cashier->email, 'password' => 'password'])
+            ->assertRedirect(url($url));                                // back to the reward
+        $this->get($url)->assertOk()->assertInertia(fn ($page) => $page->component('PromoRedeemPage')->where('card.state', 'ready'));
     }
 }

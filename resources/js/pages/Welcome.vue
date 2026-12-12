@@ -3,7 +3,7 @@ import { Head, Link, usePage } from '@inertiajs/vue3'
 import { dashboard } from '@/routes'
 import FeaturedDrinks from '@/components/home/FeaturedDrinks.vue'
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
-import { Search, X, ChevronRight, ChevronLeft, Menu as MenuIcon, ArrowLeft, Coffee, MapPin, Sun, Heart, ArrowUpRight, Clock3 } from 'lucide-vue-next'
+import { Search, X, ChevronRight, ChevronLeft, Menu as MenuIcon, ArrowLeft, Coffee, MapPin, Sun, Heart, ArrowUpRight, Clock3, ScanLine } from 'lucide-vue-next'
 
 
 withDefaults(defineProps<{ canRegister?: boolean }>(), { canRegister: false })
@@ -12,6 +12,12 @@ const page       = usePage()
 const logoUrl    = computed(() => (page.props as any).logoUrl   as string | null)
 const brandName  = computed(() => ((page.props as any).brandName as string | null) ?? 'Load Cafe')
 const categories = computed<Category[]>(() => (page.props as any).categories ?? [])
+
+// One-time note from the server (e.g. a guest scanned a staff-only reward QR)
+const notice = ref<{ title: string; message: string } | null>((page.props as any).notice ?? null)
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+onMounted(() => { if (notice.value) noticeTimer = setTimeout(() => (notice.value = null), 10000) })
+onUnmounted(() => noticeTimer && clearTimeout(noticeTimer))
 
 interface Product {
     id: number; name: string; description: string | null
@@ -153,6 +159,16 @@ onUnmounted(() => {
 
     <div class="load-site">
         <!-- The menu, pricing and product details continue to come from the live backend. -->
+        <Transition name="notice">
+            <div v-if="notice" class="site-notice" role="status">
+                <span class="site-notice-icon"><ScanLine :size="18" aria-hidden="true" /></span>
+                <div class="site-notice-copy">
+                    <strong>{{ notice.title }}</strong>
+                    <span>{{ notice.message }}</span>
+                </div>
+                <button type="button" aria-label="Dismiss" @click="notice = null"><X :size="16" aria-hidden="true" /></button>
+            </div>
+        </Transition>
         <header class="site-header">
             <nav class="page-wrap site-nav" aria-label="Main navigation">
                 <a href="#top" class="brand-lockup" aria-label="Load Cafe — return to top">
@@ -404,4 +420,10 @@ onUnmounted(() => {
 @media(max-width:820px){.page-wrap{width:min(100% - 36px,1240px)}.site-nav{min-height:72px}.desktop-nav{display:none}.mobile-menu-button{display:grid;place-items:center}.nav-cta{display:none}.hero-grid{grid-template-columns:1fr;padding-block:60px 45px;gap:32px;min-height:0}.hero-copy h1{font-size:clamp(61px,11vw,95px)}.hero-description{font-size:15px}.hero-photos{height:500px;max-width:620px;width:100%;justify-self:center}.menu-filter-wrap{top:72px}.menu-intro{padding-block:70px 40px}.product-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.story-grid,.motto-grid,.visit-grid{grid-template-columns:1fr}.story-grid{gap:65px}.story-copy{order:-1}.story-photo-set{height:420px}.motto-photo{max-width:560px;width:100%;justify-self:center}.visit-photos{height:480px;max-width:590px;width:100%;justify-self:center}}
 @media(max-width:560px){.customer-link{display:none}.page-wrap{width:min(100% - 32px,1240px)}.site-nav{min-height:67px;gap:12px}.brand-disc{width:43px;height:43px}.brand-name strong{font-size:13px}.brand-name small{font-size:7px}.staff-link{font-size:11px}.nav-actions{gap:9px}.hero-grid{padding-block:43px 33px}.hero-copy h1{font-size:clamp(56px,15vw,83px);margin:18px 0 20px}.eyebrow{font-size:8px;letter-spacing:.12em;gap:7px}.hero-actions{gap:9px}.button-warm,.button-outline{font-size:12px;min-height:45px;padding:11px 15px}.hero-photos{height:360px}.hero-main-photo{inset:2% 9% 2% 13%;border-width:6px}.hero-mini-photo{border-width:5px}.hero-plate{width:83px;height:83px}.plate-mark{font-size:15px}.hero-plate span:last-child{font-size:5px}.hero-vertical-type{font-size:7px}.hero-bottom{font-size:7px;letter-spacing:.1em}.ticker-content{flex-wrap:wrap;justify-content:center;gap:9px 13px;text-align:center;font-size:9px}.ticker-content .asterisk:nth-of-type(4){display:none}.menu-intro{display:block;padding-block:59px 31px}.menu-intro h2{font-size:55px}.menu-intro>p{font-size:13px;line-height:1.7;margin-top:20px}.filter-count{font-size:9px;letter-spacing:.04em;white-space:nowrap}.search-field{max-width:unset;min-width:0;flex:1}.search-field input{font-size:12px}.category-filter button{font-size:11px;padding:9px 12px}.menu-body{padding-top:32px}.menu-group{scroll-margin-top:186px}.menu-group-heading{align-items:flex-end}.group-title{gap:10px}.group-title h3{font-size:25px}.group-count{font-size:10px}.product-grid{gap:9px}.product-thumbnail{height:135px}.product-info{padding:12px}.product-kicker{font-size:8px}.product-info h4{font-size:14px;margin:5px 0}.product-info p{font-size:11px;margin-bottom:10px}.product-price strong{font-size:14px}.product-price>span{width:25px;height:25px}.story-section,.visit-section{padding:75px 0}.story-copy h2,.motto-copy h2,.visit-copy h2,.features-heading h2{font-size:53px}.story-photo-set{height:335px}.motto-section{padding:65px 0}.motto-photo{height:370px}.features-section{padding:75px 0}.features-grid{gap:9px}.feature-card{padding:20px 15px;min-height:202px}.feature-top{margin-bottom:24px}.feature-card h3{font-size:14px}.feature-card p{font-size:11px}.visit-photos{height:400px}.footer-main{align-items:flex-start;flex-direction:column}.footer-links{gap:20px}.footer-bottom{font-size:9px}.product-sheet{width:100%;max-height:92dvh;top:auto;left:0;bottom:0;transform:none;border-radius:16px 16px 0 0}.sheet-drag-handle{display:block;width:38px;height:4px;border-radius:3px;background:#b69f88;margin:10px auto 0}.sheet-image{height:235px}.sheet-enter-from,.sheet-leave-to{transform:translateY(100%)}}
 @media(prefers-reduced-motion:reduce){.load-site *{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+.site-notice{position:fixed;left:50%;top:96px;z-index:80;display:flex;align-items:flex-start;gap:12px;width:min(92vw,460px);padding:14px 14px 14px 16px;transform:translateX(-50%);color:#fff9ed;background:linear-gradient(180deg,#2c2018,#1d1510);border:1px solid #cf9a6566;border-radius:14px;box-shadow:0 18px 40px -12px #000c,0 0 40px -18px #cf9a65}
+.site-notice-icon{display:grid;place-items:center;flex-shrink:0;width:36px;height:36px;border-radius:50%;color:#1d140f;background:#cf9a65}
+.site-notice-copy{flex:1;min-width:0}.site-notice-copy strong{display:block;font-size:14px}.site-notice-copy span{display:block;margin-top:3px;font-size:12px;line-height:1.55;color:#c9b8a6}
+.site-notice button{flex-shrink:0;padding:4px;border:0;border-radius:6px;background:transparent;color:#b4a392;cursor:pointer}.site-notice button:hover{color:#fff9ed;background:#ffffff14}
+.notice-enter-active,.notice-leave-active{transition:opacity .3s,transform .3s}.notice-enter-from,.notice-leave-to{opacity:0;transform:translate(-50%,-12px)}
+@media(max-width:560px){.site-notice{top:78px}}
 </style>
