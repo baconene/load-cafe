@@ -323,6 +323,7 @@ const confetti = Array.from({ length: 26 }, (_, i) => ({
                             <CheckCircle2 class="h-6 w-6 shrink-0" />
                             <div>
                                 <p class="font-extrabold">Reward claimed — enjoy!</p>
+                                <p v-if="c.redemptions[0]?.reward" class="text-xs font-semibold">You got: {{ c.redemptions[0].reward }}</p>
                                 <p class="text-xs opacity-80">
                                     {{ c.progress.rewards_available ? `Card #${c.progress.claimable_card} is also ready — new QR below.` : `Card #${c.progress.card_number} has started.` }}
                                 </p>
@@ -354,10 +355,13 @@ const confetti = Array.from({ length: 26 }, (_, i) => ({
                     <div class="overflow-hidden">
                         <div class="space-y-3 pt-1 text-sm text-[#2c2019]">
                             <div v-if="c.redemptions.length" class="space-y-1.5">
-                                <div v-for="r in c.redemptions" :key="'r' + r.card_number" class="flex items-center gap-2.5 rounded-xl bg-[#e9f4ec] px-3 py-2">
-                                    <Gift class="h-4 w-4 shrink-0 text-[#2f7a4a]" />
-                                    <span class="flex-1">Card {{ r.card_number }} reward claimed</span>
-                                    <span class="text-[11px] text-[#5e7a66]">{{ r.redeemed_at }}</span>
+                                <div v-for="r in c.redemptions" :key="'r' + r.card_number" class="flex items-start gap-2.5 rounded-xl bg-[#e9f4ec] px-3 py-2.5">
+                                    <Gift class="mt-0.5 h-4 w-4 shrink-0 text-[#2f7a4a]" />
+                                    <div class="min-w-0 flex-1">
+                                        <p class="font-semibold">Card #{{ r.card_number }} reward claimed</p>
+                                        <p v-if="r.reward" class="text-xs text-[#3e5e48]">{{ r.reward }}</p>
+                                        <p class="text-[11px] text-[#5e7a66]">{{ r.redeemed_at }}</p>
+                                    </div>
                                 </div>
                             </div>
                             <div v-if="c.history.length" class="divide-y divide-[#e7d8c6] rounded-xl border border-[#e7d8c6] bg-[#fffaf3]">

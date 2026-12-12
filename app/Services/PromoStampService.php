@@ -6,6 +6,9 @@ use App\Models\Customer;
 use App\Models\Order;
 use App\Models\PromoClaim;
 use App\Models\PromoEvent;
+use App\Models\FinancialTransaction;
+use App\Models\PaymentTender;
+use App\Models\Product;
 use App\Models\PromoRedemption;
 use App\Models\PromoStamp;
 use App\Models\User;
@@ -262,7 +265,12 @@ class PromoStampService
      *
      * @return array{ok: bool, message: string, redemption: ?PromoRedemption}
      */
-    public function redeem(PromoEvent $event, Customer $customer, ?User $cashier, ?CarbonInterface $now = null, ?int $cardNumber = null): array
+    /**
+     * @param  array{items?: array<int, array{product_id:int, quantity:int}>, cash?: float|int|string|null, notes?: ?string}  $reward
+     *         What was handed over: products (name/price saved as they are now) and/or cash.
+     *         Cash is logged as an expense (Cash tender) so it comes out of the drawer count.
+     */
+    public function redeem(PromoEvent $event, Customer $customer, ?User $cashier, ?CarbonInterface $now = null, ?int $cardNumber = null, array $reward = []): array
     {
         $now ??= now();
 
@@ -271,7 +279,7 @@ class PromoStampService
         }
 
         try {
-            return DB::transaction(function () use ($event, $customer, $cashier, $now, $cardNumber) {
+            return DB::transaction(function () use ($event, $customer, $cashier, $now, $cardNumber, $reward) {
                 // Serialise redemptions for this customer so a double tap can't give two rewards.
                 Customer::whereKey($customer->id)->lockForUpdate()->first();
 
@@ -291,17 +299,58 @@ class PromoStampService
                     return ['ok' => false, 'message' => 'No reward available — this card is not complete yet or was already claimed.', 'redemption' => null];
                 }
 
+                $cash       = round(max(0, (float) ($reward['cash'] ?? 0)), 2);
+                $cardNo     = $progress['rewards_redeemed'] + 1;
                 $redemption = PromoRedemption::create([
                     'promo_event_id'     => $event->id,
                     'customer_id'        => $customer->id,
                     'redeemed_by'        => $cashier?->id,
-                    'card_number'        => $progress['rewards_redeemed'] + 1,
+                    'card_number'        => $cardNo,
                     'stamps_used'        => $progress['stamps_required'],
                     'reward_description' => $event->reward_description,
                     'redeemed_at'        => $now,
+                    'cash_amount'        => $cash,
+                    'notes'              => $reward['notes'] ?? null,
                 ]);
 
-                return ['ok' => true, 'message' => 'Reward marked as claimed.', 'redemption' => $redemption];
+                // Products given (same product listed twice is merged)
+                $qty = [];
+                foreach ($reward['items'] ?? [] as $line) {
+                    $id = (int) ($line['product_id'] ?? 0);
+                    $n  = (int) ($line['quantity'] ?? 0);
+                    if ($id > 0 && $n > 0) {
+                        $qty[$id] = ($qty[$id] ?? 0) + $n;
+                    }
+                }
+                if ($qty) {
+                    $products = Product::whereIn('id', array_keys($qty))->get(['id', 'name', 'price'])->keyBy('id');
+                    foreach ($qty as $id => $n) {
+                        if ($product = $products->get($id)) {
+                            $redemption->items()->create([
+                                'product_id'   => $product->id,
+                                'product_name' => $product->name,
+                                'quantity'     => $n,
+                                'unit_price'   => $product->price ?? 0,
+                            ]);
+                        }
+                    }
+                }
+
+                // Cash reward → expense, paid from the cash drawer
+                if ($cash > 0) {
+                    $expense = FinancialTransaction::create([
+                        'type'              => 'expense',
+                        'amount'            => $cash,
+                        'description'       => "Promo cash reward — {$event->name} card #{$cardNo} ({$customer->name})",
+                        'notes'             => 'Stamp-card reward'.(! empty($reward['notes']) ? ': '.$reward['notes'] : ''),
+                        'payment_tender_id' => PaymentTender::where('name', 'Cash')->value('id'),
+                        'user_id'           => $cashier?->id,
+                        'transacted_at'     => $now,
+                    ]);
+                    $redemption->update(['financial_transaction_id' => $expense->id]);
+                }
+
+                return ['ok' => true, 'message' => 'Reward marked as claimed.', 'redemption' => $redemption->load('items')];
             });
         } catch (QueryException $e) {
             if ($this->isUniqueViolation($e)) {

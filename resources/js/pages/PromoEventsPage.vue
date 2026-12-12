@@ -4,6 +4,7 @@ import { Head, Link } from '@inertiajs/vue3'
 import { toast } from 'vue-sonner'
 import api from '@/utils/api'
 import { promoAccent, onAccent, alpha } from '@/lib/promoColor'
+import ProductPicker, { type PickerProduct, type PickedLine } from '@/components/promo/ProductPicker.vue'
 import {
     Sparkles, Plus, Pencil, Trash2, X, Copy, Users, Stamp, Receipt, Gift, ChevronRight, ChevronDown,
     ScanLine, RefreshCw, Search, CalendarClock, Tag, PartyPopper, Coffee, Check, Link2,
@@ -25,12 +26,13 @@ interface PromoEvent {
     starts_at: string; ends_at: string; claim_grace_days: number
     stamps_required: number | null; reward_description: string | null
     eligible_category_ids: number[]; max_stamps_per_order: number | null
+    reward_product_ids: number[]; reward_cash_amount: number | null
     accent_color: string | null; is_active: boolean; status: string
     claims_count: number; stamps_count: number; customers_count?: number; redemptions_count: number
 }
 interface Claim { id: number; order_id: number; stamps: number; customer: { name: string; email: string } | null; claimed_at: string }
 
-const props = defineProps<{ categories: { id: number; name: string }[]; registrationUrl: string }>()
+const props = defineProps<{ categories: { id: number; name: string }[]; products: PickerProduct[]; registrationUrl: string }>()
 
 const events = ref<PromoEvent[]>([])
 const loading = ref(true)
@@ -115,6 +117,7 @@ const blank = () => ({
     starts_at: '', ends_at: '', claim_grace_days: 0,
     stamps_required: 10 as number | null, reward_description: '',
     eligible_category_ids: [] as number[], max_stamps_per_order: null as number | null,
+    reward_product_ids: [] as number[], reward_cash_amount: null as number | null,
     accent_color: '#cf9a65', is_active: true,
 })
 const form = reactive(blank())
@@ -131,6 +134,7 @@ function openEdit(e: PromoEvent) {
     Object.assign(form, blank(), {
         ...e,
         eligible_category_ids: [...e.eligible_category_ids],
+        reward_product_ids: [...(e.reward_product_ids ?? [])],
         description: e.description ?? '', terms: e.terms ?? '', reward_description: e.reward_description ?? '',
         accent_color: e.accent_color ?? '#cf9a65',
     })
@@ -169,6 +173,12 @@ function toggleCategory(id: number) {
     if (i === -1) form.eligible_category_ids.push(id)
     else form.eligible_category_ids.splice(i, 1)
 }
+// Default reward products, shown in the picker as lines (no quantities here)
+const rewardLines = computed<PickedLine[]>({
+    get: () => form.reward_product_ids.map((id) => ({ product_id: id, quantity: 1 })),
+    set: (lines) => { form.reward_product_ids = lines.map((l) => l.product_id) },
+})
+const productName = (id: number) => props.products.find((p) => p.id === id)?.name ?? 'Product'
 const previewAccent = computed(() => promoAccent(form.accent_color))
 const previewFilled = computed(() => Math.min(form.stamps_required ?? 10, Math.max(1, Math.round((form.stamps_required ?? 10) * 0.4))))
 
@@ -185,7 +195,7 @@ interface PromoCustomer {
 }
 interface CustomerDetail {
     receipts: { order_id: number; stamps: number; claimed_at: string }[]
-    rewards: { card_number: number; reward: string | null; cashier: string | null; redeemed_at: string }[]
+    rewards: { card_number: number; reward: string | null; items: { name: string; quantity: number }[]; cash: number; cashier: string | null; redeemed_at: string }[]
 }
 
 const detailFor = ref<PromoEvent | null>(null)
@@ -387,7 +397,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                     <h3>{{ e.name }}</h3>
                     <p v-if="e.type === 'stamp_card'" class="pa-reward">
                         <Gift class="h-3.5 w-3.5 shrink-0" />
-                        <span><b>{{ e.stamps_required }} stamps</b> = {{ e.reward_description || 'reward' }}</span>
+                        <span>
+                            <b>{{ e.stamps_required }} stamps</b> = {{ e.reward_description || 'reward' }}
+                            <span v-if="e.reward_product_ids?.length || e.reward_cash_amount" class="block text-[11px] text-[#777268]">
+                                Gives: {{ [...(e.reward_product_ids ?? []).map(productName), ...(e.reward_cash_amount ? [`₱${e.reward_cash_amount} cash`] : [])].join(', ') }}
+                            </span>
+                        </span>
                     </p>
                     <p v-else-if="e.description" class="pa-reward line-clamp-2">{{ e.description }}</p>
 
@@ -501,6 +516,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                             <div class="pa-field">
                                 <label>Reward</label>
                                 <input v-model="form.reward_description" placeholder="e.g. 1 free regular coffee" />
+                            </div>
+                            <div class="pa-field">
+                                <label>Default reward products <span class="normal-case tracking-normal font-normal text-[#777268]">(pre-filled for the cashier, who can change them)</span></label>
+                                <ProductPicker v-model="rewardLines" :products="products" :with-quantity="false" input-id="default-reward-products" placeholder="Search products…" />
+                            </div>
+                            <div class="pa-field">
+                                <label>Default cash reward <span class="normal-case tracking-normal font-normal text-[#777268]">(optional · logged as an expense)</span></label>
+                                <div class="pa-money">
+                                    <span>₱</span>
+                                    <input v-model.number="form.reward_cash_amount" type="number" min="0" step="0.01" placeholder="0.00" />
+                                </div>
                             </div>
                             <div class="pa-field">
                                 <label>Days after end to still claim</label>
@@ -637,7 +663,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                                                         <div v-for="r in customerDetail[c.id].rewards" :key="r.card_number" class="flex items-start gap-2 py-1">
                                                             <Gift class="h-4 w-4 mt-0.5 shrink-0 text-[#2f7a4a]" />
                                                             <div class="min-w-0">
-                                                                <p class="font-semibold">Card {{ r.card_number }} reward claimed</p>
+                                                                <p class="font-semibold">Card #{{ r.card_number }} reward claimed</p>
+                                                                <p v-if="r.reward" class="text-xs font-semibold text-[#2f7a4a]">{{ r.reward }}</p>
                                                                 <p class="text-xs text-[#68665f]">by {{ r.cashier ?? '—' }} · {{ r.redeemed_at }}</p>
                                                             </div>
                                                         </div>
@@ -684,9 +711,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 <style scoped>
 /* Same look as the staff dashboard (café-dashboard): cream, ink, rust accent. */
 .promo-admin {
-    --ink: #24231e; --muted: #68665f; --line: #ded7cb; --paper: #fffcf6; --rust: #ad3b19; --rust-btn: #c3441c;
+    --ink: #24231e; --pa-muted: #68665f; --line: #ded7cb; --paper: #fffcf6; --rust: #ad3b19; --rust-btn: #c3441c;
     --shadow: 0 1px 2px rgba(36, 35, 30, 0.06), 0 6px 16px -6px rgba(36, 35, 30, 0.12), 0 18px 40px -22px rgba(36, 35, 30, 0.22);
     --shadow-lift: 0 2px 4px rgba(36, 35, 30, 0.07), 0 14px 28px -10px rgba(36, 35, 30, 0.2), 0 30px 60px -28px rgba(36, 35, 30, 0.35);
+    /* Theme tokens for shared components (product picker) inside this page */
+    --background: #fff; --foreground: #24231e; --card: #fff; --card-foreground: #24231e;
+    --popover: #fff; --popover-foreground: #24231e; --muted: #f2ede4; --muted-foreground: #68665f;
+    --border: #ded7cb; --input: #d4cdbf; --primary: #c3441c; --primary-foreground: #fff; --ring: #ad3b19;
     background: #f6f2e9; color: var(--ink); min-height: 100%;
     padding: 34px clamp(16px, 3vw, 44px) 60px; font-family: Arial, Helvetica, sans-serif; color-scheme: light;
 }
@@ -698,7 +729,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .eyebrow { display: flex; align-items: center; gap: 7px; font-size: 9px; font-weight: 800; letter-spacing: 1.6px; color: var(--rust); }
 .pa-heading h1 { font-size: clamp(30px, 3.5vw, 46px); font-weight: 850; letter-spacing: -1.6px; line-height: 1.08; margin: 12px 0 10px; }
 .pa-heading h1 em { font-family: Georgia, serif; font-weight: 400; color: var(--rust); }
-.intro { font-size: 13px; line-height: 1.6; color: var(--muted); max-width: 620px; }
+.intro { font-size: 13px; line-height: 1.6; color: var(--pa-muted); max-width: 620px; }
 .heading-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; flex-shrink: 0; }
 
 /* Buttons */
@@ -745,7 +776,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 }
 .metric:hover { transform: translateY(-2px); box-shadow: var(--shadow-lift); }
 .metric-featured { background: #f2e5d8; border-color: #e4c4ab; }
-.metric p { font-size: 11px; font-weight: 700; color: var(--muted); }
+.metric p { font-size: 11px; font-weight: 700; color: var(--pa-muted); }
 .metric strong { display: block; font-size: clamp(24px, 2.4vw, 32px); letter-spacing: -1px; line-height: 1.25; margin: 10px 0 6px; font-variant-numeric: tabular-nums; }
 .metric-featured strong { color: var(--rust); }
 .metric > span { font-size: 10px; line-height: 1.6; color: #777268; display: block; }
@@ -764,9 +795,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
 .pa-tabs { display: flex; gap: 6px; border-bottom: 1px solid #ece5da; margin-bottom: 18px; overflow-x: auto; }
 .pa-tab {
-    position: relative; padding: 9px 12px 11px; font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; transition: color 0.15s;
+    position: relative; padding: 9px 12px 11px; font-size: 12px; font-weight: 700; color: var(--pa-muted); white-space: nowrap; transition: color 0.15s;
 }
-.pa-tab span { margin-left: 4px; font-size: 10px; padding: 2px 6px; border-radius: 10px; background: #efeadf; color: var(--muted); }
+.pa-tab span { margin-left: 4px; font-size: 10px; padding: 2px 6px; border-radius: 10px; background: #efeadf; color: var(--pa-muted); }
 .pa-tab::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--rust); transform: scaleX(0); transition: transform 0.2s; }
 .pa-tab:hover { color: var(--ink); }
 .pa-tab.is-on { color: var(--ink); }
@@ -793,13 +824,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .pa-card:focus-visible { outline: 3px solid rgba(173, 59, 25, 0.35); outline-offset: 2px; }
 .pa-card h3 { font-size: 18px; font-weight: 850; letter-spacing: -0.4px; line-height: 1.2; }
 .pa-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.pa-type { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted); }
+.pa-type { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; color: var(--pa-muted); }
 .pa-reward { display: flex; gap: 6px; align-items: flex-start; font-size: 13px; color: #47443c; }
 .pa-arrow { transition: transform 0.2s; }
 
 .status {
     display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 20px; font-size: 10px; font-weight: 800; white-space: nowrap;
-    background: #efeadf; color: var(--muted);
+    background: #efeadf; color: var(--pa-muted);
 }
 .status i { width: 6px; height: 6px; border-radius: 9999px; background: currentColor; }
 .status.is-running, .status.is-reward_ready { background: #e3f1e6; color: #2f7a4a; }
@@ -824,7 +855,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
 .pa-actions { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #ece5da; padding-top: 11px; margin-top: 2px; }
 .pa-icon-btn {
-    display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; color: var(--muted);
+    display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; color: var(--pa-muted);
     border: 1px solid #e6dfd3; background: #fff; transition: all 0.15s;
 }
 .pa-icon-btn:hover { color: var(--ink); border-color: #cfc6b6; box-shadow: 0 4px 10px -5px rgba(36, 35, 30, 0.3); }
@@ -882,15 +913,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
 /* Form */
 .pa-field { display: grid; gap: 6px; }
-.pa-field > label { font-size: 10px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted); }
+.pa-field > label { font-size: 10px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; color: var(--pa-muted); }
 .pa-field input:not([type='color']):not(.sr-only), .pa-field textarea {
     width: 100%; border: 1px solid #d4cdbf; border-radius: 8px; padding: 10px 12px; font-size: 14px; background: #fff; color: var(--ink);
     outline: none; transition: border-color 0.15s, box-shadow 0.15s;
 }
 .pa-field input:focus, .pa-field textarea:focus { border-color: var(--rust); box-shadow: 0 0 0 3px rgba(173, 59, 25, 0.12); }
 .pa-err { font-size: 12px; color: #b3261e; }
+.pa-money { display: flex; align-items: center; gap: 8px; border: 1px solid #d4cdbf; border-radius: 8px; padding: 0 12px; background: #fff; transition: border-color 0.15s, box-shadow 0.15s; }
+.pa-money:focus-within { border-color: var(--rust); box-shadow: 0 0 0 3px rgba(173, 59, 25, 0.12); }
+.pa-money span { font-weight: 800; color: var(--pa-muted); }
+.pa-money input { border: 0 !important; box-shadow: none !important; padding-left: 0 !important; }
 .pa-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: 10px; background: #ebe4d7; }
-.pa-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 6px; border-radius: 7px; font-size: 12px; font-weight: 700; color: var(--muted); transition: all 0.15s; }
+.pa-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 6px; border-radius: 7px; font-size: 12px; font-weight: 700; color: var(--pa-muted); transition: all 0.15s; }
 .pa-seg button:hover { color: var(--ink); }
 .pa-seg button.is-on { background: #fff; color: var(--ink); box-shadow: 0 2px 6px -2px rgba(36, 35, 30, 0.25); }
 .pa-chip {

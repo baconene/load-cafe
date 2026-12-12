@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { Head } from '@inertiajs/vue3'
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import jsQR from 'jsqr'
 import api from '@/utils/api'
 import { promoAccent } from '@/lib/promoColor'
+import RewardForm, { type RewardValue } from '@/components/promo/RewardForm.vue'
+import type { PickerProduct } from '@/components/promo/ProductPicker.vue'
 import {
     ScanLine, Camera, CameraOff, Keyboard, Gift, CheckCircle2, AlertCircle, User, Mail, Phone,
     Stamp, History, RotateCcw, Loader2, ImageUp,
@@ -24,14 +26,20 @@ interface Progress {
     current_card: number; next_card_stamps: number
     card_number: number; claimable_card: number | null
 }
+interface RewardDetails { items: { product_id: number | null; name: string; quantity: number; unit_price: number }[]; cash: number; summary: string; notes: string | null }
 interface Card {
     code: string
-    card: { number: number; state: 'ready' | 'claimed' | 'not_ready'; claimed_at: string | null; claimed_by: string | null }
-    event: { id: number; name: string; reward_description: string | null; accent_color: string | null; status: string; is_stamp_card: boolean }
+    card: { number: number; state: 'ready' | 'claimed' | 'not_ready'; claimed_at: string | null; claimed_by: string | null; reward: RewardDetails | null }
+    event: {
+        id: number; name: string; reward_description: string | null; accent_color: string | null; status: string; is_stamp_card: boolean
+        reward_products: { id: number; name: string; price: number }[]; reward_cash_amount: number | null
+    }
     customer: { name: string; email: string; phone: string | null }
     progress: Progress
-    redemptions: { card_number: number; cashier: string | null; redeemed_at: string }[]
+    redemptions: { card_number: number; cashier: string | null; redeemed_at: string; reward: RewardDetails }[]
 }
+
+defineProps<{ products: PickerProduct[] }>()
 
 type Phase = 'scanning' | 'looking' | 'card' | 'approving' | 'done'
 
@@ -41,6 +49,19 @@ const error = ref<string | null>(null)
 const approvedMessage = ref<string | null>(null)
 const manualCode = ref('')
 const showManual = ref(false)
+
+// What the cashier is giving for this card (pre-filled from the promo's defaults)
+const reward = ref<RewardValue>({ items: [], cash_amount: null, notes: '' })
+const rewardError = ref<string | null>(null)
+watch(reward, () => (rewardError.value = null), { deep: true })
+function prefillReward(c: Card) {
+    reward.value = {
+        items: c.event.reward_products.map((p) => ({ product_id: p.id, quantity: 1 })),
+        cash_amount: c.event.reward_cash_amount,
+        notes: '',
+    }
+    rewardError.value = null
+}
 
 // ── Camera ──────────────────────────────────────────────────────────────────
 const video = ref<HTMLVideoElement | null>(null)
@@ -132,6 +153,7 @@ async function lookup(code: string) {
     try {
         const res = await api.post('/promos/redeem/lookup', { code })
         card.value = res.data.data
+        if (card.value) prefillReward(card.value)
         phase.value = 'card'
         stopCamera()
     } catch (e: any) {
@@ -205,15 +227,26 @@ async function approve() {
     if (!card.value) return
     phase.value = 'approving'
     error.value = null
+    rewardError.value = null
     try {
-        const res = await api.post('/promos/redeem/approve', { code: card.value.code })
+        const res = await api.post('/promos/redeem/approve', {
+            code: card.value.code,
+            items: reward.value.items,
+            cash_amount: reward.value.cash_amount,
+            notes: reward.value.notes || null,
+        })
         card.value = res.data.data
-        approvedMessage.value = card.value?.event.reward_description || 'the reward'
+        approvedMessage.value = card.value?.card.reward?.summary || card.value?.event.reward_description || 'the reward'
         phase.value = 'done'
         navigator.vibrate?.([40, 60, 40])
     } catch (e: any) {
-        if (e.response?.data?.data) card.value = e.response.data.data
-        error.value = e.response?.data?.message ?? 'Could not approve. Try again.'
+        const errs = e.response?.data?.errors
+        if (e.response?.status === 422 && errs) {
+            rewardError.value = errs.reward?.[0] ?? Object.values(errs).flat()[0] as string
+        } else {
+            if (e.response?.data?.data) card.value = e.response.data.data
+            error.value = e.response?.data?.message ?? 'Could not approve. Try again.'
+        }
         phase.value = 'card'
     }
 }
@@ -357,6 +390,7 @@ const accent = () => promoAccent(card.value?.event.accent_color)
                             <!-- This card's QR was already used -->
                             <div v-if="card.card.state === 'claimed'" class="rounded-xl border border-red-400/60 bg-red-500/10 p-3 text-sm text-red-500" role="alert">
                                 <p class="font-bold">Card #{{ card.card.number }}'s reward was already claimed.</p>
+                                <p v-if="card.card.reward" class="mt-1 text-xs">Given: <b>{{ card.card.reward.summary }}</b></p>
                                 <p class="mt-0.5 text-xs">
                                     {{ card.card.claimed_at }}<template v-if="card.card.claimed_by"> · by {{ card.card.claimed_by }}</template>. This QR can't be used again.
                                 </p>
@@ -364,8 +398,9 @@ const accent = () => promoAccent(card.value?.event.accent_color)
                                     Card #{{ card.progress.claimable_card }} is complete — ask the customer to refresh their stamp card for its new QR.
                                 </p>
                             </div>
-                            <div v-else-if="card.card.state === 'ready'" class="space-y-2">
-                                <p class="text-center text-sm">Card #{{ card.card.number }} complete — give <b>{{ card.event.reward_description || 'the reward' }}</b>.</p>
+                            <div v-else-if="card.card.state === 'ready'" class="space-y-3">
+                                <p class="text-center text-sm">Card #{{ card.card.number }} complete<template v-if="card.event.reward_description"> — <b>{{ card.event.reward_description }}</b></template>.</p>
+                                <RewardForm v-model="reward" :products="products" :error="rewardError" />
                                 <button type="button" :disabled="phase === 'approving'"
                                     class="flex w-full items-center justify-center gap-2 rounded-xl bg-green-600 px-4 py-4 text-lg font-black text-white shadow-lg shadow-green-600/30 transition hover:bg-green-700 active:scale-[0.99] disabled:opacity-60"
                                     @click="approve">
@@ -383,9 +418,12 @@ const accent = () => promoAccent(card.value?.event.accent_color)
                         <div v-if="card.redemptions.length" class="space-y-1.5">
                             <p class="text-xs font-bold uppercase tracking-wider text-muted-foreground">Previous rewards</p>
                             <div class="divide-y rounded-lg border text-sm">
-                                <div v-for="r in card.redemptions" :key="r.card_number" class="flex justify-between gap-3 px-3 py-2">
-                                    <span>Card {{ r.card_number }} <span class="text-xs text-muted-foreground">· {{ r.cashier ?? '—' }}</span></span>
-                                    <span class="text-xs text-muted-foreground shrink-0">{{ r.redeemed_at }}</span>
+                                <div v-for="r in card.redemptions" :key="r.card_number" class="px-3 py-2">
+                                    <div class="flex justify-between gap-3">
+                                        <span class="font-semibold">Card {{ r.card_number }} <span class="text-xs font-normal text-muted-foreground">· {{ r.cashier ?? '—' }}</span></span>
+                                        <span class="text-xs text-muted-foreground shrink-0">{{ r.redeemed_at }}</span>
+                                    </div>
+                                    <p class="mt-0.5 text-xs text-muted-foreground">{{ r.reward.summary }}</p>
                                 </div>
                             </div>
                         </div>

@@ -24,6 +24,7 @@ class PromoRedemptionTest extends TestCase
     private PromoEvent $event;
     private Customer $customer;
     private User $cashier;
+    private Product $rewardProduct;
 
     protected function setUp(): void
     {
@@ -36,6 +37,15 @@ class PromoRedemptionTest extends TestCase
         $this->customer = Customer::create(['name' => 'Ana', 'email' => 'ana@example.com', 'password' => 'secret-pass']);
         $this->cashier  = User::factory()->create(['name' => 'Cashier Jo']);
         $this->cashier->assignRole('cashier');
+
+        $cat = Category::firstOrCreate(['slug' => 'coffee'], ['name' => 'Coffee']);
+        $this->rewardProduct = Product::forceCreate(['category_id' => $cat->id, 'name' => 'Iced Latte', 'price' => 140, 'is_active' => true]);
+    }
+
+    /** What the cashier gives (required when approving). */
+    private function reward(array $extra = []): array
+    {
+        return ['items' => [['product_id' => $this->rewardProduct->id, 'quantity' => 1]]] + $extra;
     }
 
     protected function tearDown(): void
@@ -85,7 +95,7 @@ class PromoRedemptionTest extends TestCase
                 ->where('customer.name', 'Ana')
                 ->where('progress.rewards_available', 1));
 
-        $this->actingAs($this->cashier)->post($url)->assertRedirect($url);
+        $this->actingAs($this->cashier)->post($url, $this->reward())->assertRedirect($url);
 
         $r = PromoRedemption::sole();
         $this->assertSame(1, $r->card_number);
@@ -93,7 +103,7 @@ class PromoRedemptionTest extends TestCase
         $this->assertSame($this->cashier->id, $r->redeemed_by);
 
         // Second tap (or re-scan) can't give the same reward again
-        $this->actingAs($this->cashier)->post($url)
+        $this->actingAs($this->cashier)->post($url, $this->reward())
             ->assertSessionHas('promo_redeem.ok', false);
         $this->assertSame(1, PromoRedemption::count());
 
@@ -112,10 +122,10 @@ class PromoRedemptionTest extends TestCase
 
         $card1 = $this->qrUrl();
         $this->assertStringContainsString("-{$this->customer->id}-1-", $card1);
-        $this->actingAs($this->cashier)->post($card1)->assertSessionHas('promo_redeem.ok', true);
+        $this->actingAs($this->cashier)->post($card1, $this->reward())->assertSessionHas('promo_redeem.ok', true);
 
         // Card #1's QR is now dead — even though card #2 is also full
-        $this->actingAs($this->cashier)->post($card1)
+        $this->actingAs($this->cashier)->post($card1, $this->reward())
             ->assertSessionHas('promo_redeem.ok', false)
             ->assertSessionHas('promo_redeem.message', "Card #1's reward was already claimed. This QR can't be used again.");
         $this->actingAs($this->cashier)->get($card1)
@@ -125,8 +135,8 @@ class PromoRedemptionTest extends TestCase
         $card2 = $this->qrUrl();
         $this->assertNotSame($card1, $card2);
         $this->assertStringContainsString("-{$this->customer->id}-2-", $card2);
-        $this->actingAs($this->cashier)->post($card2)->assertSessionHas('promo_redeem.ok', true);
-        $this->actingAs($this->cashier)->post($card2)->assertSessionHas('promo_redeem.ok', false);
+        $this->actingAs($this->cashier)->post($card2, $this->reward())->assertSessionHas('promo_redeem.ok', true);
+        $this->actingAs($this->cashier)->post($card2, $this->reward())->assertSessionHas('promo_redeem.ok', false);
 
         $this->assertSame([1, 2], PromoRedemption::orderBy('card_number')->pluck('card_number')->all());
 
@@ -144,7 +154,7 @@ class PromoRedemptionTest extends TestCase
         $url = "/promos/redeem/{$this->event->id}/{$this->customer->id}?code="
             .\App\Support\PromoRedeemCode::make($this->event->id, $this->customer->id, 1);
 
-        $this->actingAs($this->cashier)->post($url)
+        $this->actingAs($this->cashier)->post($url, $this->reward())
             ->assertSessionHas('promo_redeem.ok', false)
             ->assertSessionHas('promo_redeem.message', "Card #1 isn't complete yet.");
         $this->assertSame(0, PromoRedemption::count());
@@ -159,7 +169,7 @@ class PromoRedemptionTest extends TestCase
 
         $this->actingAs($this->cashier)->get($fake)
             ->assertOk()->assertInertia(fn ($page) => $page->where('invalid', true));
-        $this->actingAs($this->cashier)->post($fake)->assertForbidden();
+        $this->actingAs($this->cashier)->post($fake, $this->reward())->assertForbidden();
         $this->assertSame(0, PromoRedemption::count());
     }
 
@@ -170,11 +180,11 @@ class PromoRedemptionTest extends TestCase
 
         $kitchen = User::factory()->create();
         $kitchen->assignRole('kitchen');
-        $this->actingAs($kitchen)->post($url)->assertForbidden();
+        $this->actingAs($kitchen)->post($url, $this->reward())->assertForbidden();
 
         $admin = User::factory()->create();
         $admin->assignRole('admin');
-        $this->actingAs($admin)->post($url)->assertSessionHas('promo_redeem.ok', true);
+        $this->actingAs($admin)->post($url, $this->reward())->assertSessionHas('promo_redeem.ok', true);
     }
 
     public function test_qr_only_on_cards_with_a_reward_waiting_is_rendered_but_link_always_exists(): void
@@ -197,7 +207,7 @@ class PromoRedemptionTest extends TestCase
 
         $this->giveStamps(12);              // Ana: 1 reward ready
         $url = $this->qrUrl();
-        $this->actingAs($this->cashier)->post($url); // ...then claimed
+        $this->actingAs($this->cashier)->post($url, $this->reward()); // ...then claimed
 
         $bea = Customer::create(['name' => 'Bea', 'email' => 'bea@example.com', 'password' => 'secret-pass']);
         $this->customer = $bea;
@@ -248,12 +258,12 @@ class PromoRedemptionTest extends TestCase
                 ->assertJsonPath('data.progress.rewards_available', 1);
         }
 
-        $this->actingAs($this->cashier)->postJson('/promos/redeem/approve', ['code' => $code])
+        $this->actingAs($this->cashier)->postJson('/promos/redeem/approve', $this->reward(['code' => $code]))
             ->assertOk()->assertJsonPath('ok', true)->assertJsonPath('data.progress.rewards_available', 0);
         $this->assertSame($this->cashier->id, PromoRedemption::sole()->redeemed_by);
 
         // Second approval is refused; looking it up again shows it's used up
-        $this->actingAs($this->cashier)->postJson('/promos/redeem/approve', ['code' => $code])
+        $this->actingAs($this->cashier)->postJson('/promos/redeem/approve', $this->reward(['code' => $code]))
             ->assertStatus(409)->assertJsonPath('ok', false)->assertJsonPath('data.card.state', 'claimed');
         $this->actingAs($this->cashier)->postJson('/promos/redeem/lookup', ['code' => $code])
             ->assertOk()->assertJsonPath('data.card.state', 'claimed')->assertJsonPath('data.card.claimed_by', $this->cashier->name);
@@ -274,7 +284,7 @@ class PromoRedemptionTest extends TestCase
 
         $kitchen = User::factory()->create();
         $kitchen->assignRole('kitchen');
-        $this->actingAs($kitchen)->postJson('/promos/redeem/approve', ['code' => $code])->assertForbidden();
+        $this->actingAs($kitchen)->postJson('/promos/redeem/approve', $this->reward(['code' => $code]))->assertForbidden();
         $this->assertSame(0, PromoRedemption::count());
     }
 
@@ -324,5 +334,89 @@ class PromoRedemptionTest extends TestCase
         $this->post('/signin', ['email' => $this->cashier->email, 'password' => 'password'])
             ->assertRedirect(url($url));                                // back to the reward
         $this->get($url)->assertOk()->assertInertia(fn ($page) => $page->component('PromoRedeemPage')->where('card.state', 'ready'));
+    }
+
+    public function test_cashier_records_the_products_and_cash_given(): void
+    {
+        $this->giveStamps(10);
+        $code  = \App\Support\PromoRedeemCode::make($this->event->id, $this->customer->id, 1);
+        $cake  = Product::forceCreate(['category_id' => $this->rewardProduct->category_id, 'name' => 'Cheesecake', 'price' => 95, 'is_active' => true]);
+
+        $this->actingAs($this->cashier)->postJson('/promos/redeem/approve', [
+            'code'        => $code,
+            'items'       => [
+                ['product_id' => $this->rewardProduct->id, 'quantity' => 2],
+                ['product_id' => $cake->id, 'quantity' => 1],
+            ],
+            'cash_amount' => 50,
+            'notes'       => 'Birthday',
+        ])->assertOk()
+          ->assertJsonPath('data.card.state', 'claimed')
+          ->assertJsonPath('data.card.reward.summary', '2× Iced Latte, 1× Cheesecake, ₱50.00 cash')
+          ->assertJsonPath('data.redemptions.0.reward.cash', 50);
+
+        $r = PromoRedemption::with('items')->sole();
+        $this->assertSame([['Iced Latte', 2, '140.00'], ['Cheesecake', 1, '95.00']],
+            $r->items->map(fn ($i) => [$i->product_name, $i->quantity, $i->unit_price])->all());
+        $this->assertSame('50.00', $r->cash_amount);
+        $this->assertSame('Birthday', $r->notes);
+
+        // Cash reward is logged as an expense from the cash drawer
+        $tx = \App\Models\FinancialTransaction::find($r->financial_transaction_id);
+        $this->assertNotNull($tx);
+        $this->assertSame('expense', $tx->type);
+        $this->assertSame('50.00', $tx->amount);
+        $this->assertSame(\App\Models\PaymentTender::where('name', 'Cash')->value('id'), $tx->payment_tender_id);
+        $this->assertSame($this->cashier->id, $tx->user_id);
+        $this->assertStringContainsString('Promo cash reward', $tx->description);
+
+        // The customer's claimed card shows what it was
+        $this->actingAs($this->customer, 'customer')->get(route('customer.dashboard'))
+            ->assertInertia(fn ($page) => $page->where('cards.0.redemptions.0.reward', '2× Iced Latte, 1× Cheesecake, ₱50.00 cash'));
+    }
+
+    public function test_products_only_rewards_create_no_expense(): void
+    {
+        $this->giveStamps(10);
+        $code = \App\Support\PromoRedeemCode::make($this->event->id, $this->customer->id, 1);
+
+        $this->actingAs($this->cashier)->postJson('/promos/redeem/approve', $this->reward(['code' => $code]))->assertOk();
+        $this->assertNull(PromoRedemption::sole()->financial_transaction_id);
+        $this->assertSame(0, \App\Models\FinancialTransaction::count());
+    }
+
+    public function test_a_reward_must_record_something(): void
+    {
+        $this->giveStamps(10);
+        $code = \App\Support\PromoRedeemCode::make($this->event->id, $this->customer->id, 1);
+
+        $this->actingAs($this->cashier)->postJson('/promos/redeem/approve', ['code' => $code, 'items' => [], 'cash_amount' => 0])
+            ->assertStatus(422)->assertJsonValidationErrors('reward');
+        $this->actingAs($this->cashier)->postJson('/promos/redeem/approve', ['code' => $code, 'items' => [['product_id' => 999999, 'quantity' => 1]]])
+            ->assertStatus(422)->assertJsonValidationErrors('items.0.product_id');
+        $this->assertSame(0, PromoRedemption::count());
+    }
+
+    public function test_admin_default_reward_products_prefill_the_cashier(): void
+    {
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+
+        $this->actingAs($admin)->putJson("/api/v1/promo-events/{$this->event->id}", [
+            'name' => $this->event->name, 'type' => 'stamp_card',
+            'starts_at' => '2026-12-01T00:00', 'ends_at' => '2027-01-31T23:59',
+            'stamps_required' => 10, 'reward_product_ids' => [$this->rewardProduct->id], 'reward_cash_amount' => 20,
+            'is_active' => true,
+        ])->assertOk()->assertJsonPath('data.reward_product_ids', [$this->rewardProduct->id])->assertJsonPath('data.reward_cash_amount', 20);
+
+        $this->giveStamps(10);
+        $code = \App\Support\PromoRedeemCode::make($this->event->id, $this->customer->id, 1);
+        $this->actingAs($this->cashier)->postJson('/promos/redeem/lookup', ['code' => $code])
+            ->assertOk()
+            ->assertJsonPath('data.event.reward_products.0.name', 'Iced Latte')
+            ->assertJsonPath('data.event.reward_cash_amount', 20);
+
+        $this->actingAs($this->cashier)->get('/promos/scan')
+            ->assertInertia(fn ($page) => $page->where('products', fn ($list) => collect($list)->pluck('name')->contains('Iced Latte')));
     }
 }

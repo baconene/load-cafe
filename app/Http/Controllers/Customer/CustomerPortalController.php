@@ -81,14 +81,17 @@ class CustomerPortalController extends Controller
                     $card['redeem_url']  = PromoRedeemCode::url($e->id, $customer->id, $n);
                     $card['redeem_code'] = PromoRedeemCode::make($e->id, $customer->id, $n);
                 }
-                $card['redemptions'] = PromoRedemption::where('promo_event_id', $e->id)
+                $card['redemptions'] = PromoRedemption::with('items')
+                    ->where('promo_event_id', $e->id)
                     ->where('customer_id', $customer->id)
                     ->latest('redeemed_at')
                     ->limit(20)
                     ->get()
                     ->map(fn ($r) => [
                         'card_number' => $r->card_number,
-                        'reward'      => $r->reward_description,
+                        'reward'      => $r->rewardSummary(),
+                        'items'       => $r->rewardDetails()['items'],
+                        'cash'        => (float) $r->cash_amount,
                         'redeemed_at' => $r->redeemed_at->setTimezone($tz)->format('M d, Y h:i A'),
                     ]);
                 $card['history']  = $e->claims()

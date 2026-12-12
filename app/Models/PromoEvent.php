@@ -18,6 +18,7 @@ class PromoEvent extends Model
         'name', 'slug', 'type', 'description', 'terms',
         'starts_at', 'ends_at', 'claim_grace_days',
         'stamps_required', 'reward_description', 'eligible_category_ids', 'max_stamps_per_order',
+        'reward_product_ids', 'reward_cash_amount',
         'accent_color', 'is_active',
     ];
 
@@ -25,6 +26,8 @@ class PromoEvent extends Model
         'starts_at'             => 'datetime',
         'ends_at'               => 'datetime',
         'eligible_category_ids' => 'array',
+        'reward_product_ids'    => 'array',
+        'reward_cash_amount'    => 'decimal:2',
         'is_active'             => 'boolean',
         'claim_grace_days'      => 'integer',
         'stamps_required'       => 'integer',
@@ -44,6 +47,20 @@ class PromoEvent extends Model
     public function redemptions()
     {
         return $this->hasMany(PromoRedemption::class);
+    }
+
+    /** Default reward products (for pre-filling the cashier's reward picker). */
+    public function rewardProducts(): array
+    {
+        $ids = array_map('intval', $this->reward_product_ids ?? []);
+        if (! $ids) {
+            return [];
+        }
+
+        return Product::whereIn('id', $ids)->get(['id', 'name', 'price'])
+            ->sortBy(fn ($p) => array_search($p->id, $ids, true))
+            ->map(fn ($p) => ['id' => $p->id, 'name' => $p->name, 'price' => (float) $p->price])
+            ->values()->all();
     }
 
     public function isStampCard(): bool

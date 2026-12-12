@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { Head, Link, useForm } from '@inertiajs/vue3'
+import { computed, ref, watch } from 'vue'
 import { promoAccent } from '@/lib/promoColor'
+import RewardForm, { type RewardValue } from '@/components/promo/RewardForm.vue'
+import type { PickerProduct } from '@/components/promo/ProductPicker.vue'
 import { ScanLine, Gift, User, Mail, Phone, CheckCircle2, AlertCircle, Stamp, History } from 'lucide-vue-next'
 
 defineOptions({
@@ -19,22 +22,46 @@ interface Progress {
     card_number: number; claimable_card: number | null
 }
 
+interface RewardDetails { items: { product_id: number | null; name: string; quantity: number; unit_price: number }[]; cash: number; summary: string; notes: string | null }
+
 const props = defineProps<{
     invalid?: boolean
-    card?: { number: number; state: 'ready' | 'claimed' | 'not_ready'; claimed_at: string | null; claimed_by: string | null }
-    event?: { id: number; name: string; reward_description: string | null; accent_color: string | null; status: string; is_stamp_card: boolean }
+    card?: { number: number; state: 'ready' | 'claimed' | 'not_ready'; claimed_at: string | null; claimed_by: string | null; reward: RewardDetails | null }
+    event?: {
+        id: number; name: string; reward_description: string | null; accent_color: string | null; status: string; is_stamp_card: boolean
+        reward_products: { id: number; name: string; price: number }[]; reward_cash_amount: number | null
+    }
     customer?: { name: string; email: string; phone: string | null }
     progress?: Progress
-    redemptions?: { card_number: number; cashier: string | null; redeemed_at: string }[]
+    redemptions?: { card_number: number; cashier: string | null; redeemed_at: string; reward: RewardDetails }[]
+    products?: PickerProduct[]
     redeemUrl?: string
     result?: { ok: boolean; message: string } | null
 }>()
 
-const form = useForm({})
+// What the cashier is giving (pre-filled from the promo's defaults)
+const reward = ref<RewardValue>({
+    items: (props.event?.reward_products ?? []).map((p) => ({ product_id: p.id, quantity: 1 })),
+    cash_amount: props.event?.reward_cash_amount ?? null,
+    notes: '',
+})
+const form = useForm<{ items: { product_id: number; quantity: number }[]; cash_amount: number | null; notes: string | null }>({
+    items: [], cash_amount: null, notes: null,
+})
+const rewardError = computed(() =>
+    (form.errors as Record<string, string>).reward
+    ?? Object.entries(form.errors as Record<string, string>).find(([k]) => k.startsWith('items') || k === 'cash_amount')?.[1]
+    ?? null)
+watch(reward, () => form.clearErrors(), { deep: true })
 const accent = promoAccent(props.event?.accent_color)
+const given = computed(() => props.card?.reward?.summary ?? props.event?.reward_description ?? 'the reward')
 
 function markClaimed() {
-    if (props.redeemUrl) form.post(props.redeemUrl, { preserveScroll: true })
+    if (!props.redeemUrl) return
+    form.items = reward.value.items
+    form.cash_amount = reward.value.cash_amount
+    form.notes = reward.value.notes || null
+    form.post(props.redeemUrl, { preserveScroll: true })
 }
 </script>
 
@@ -65,7 +92,7 @@ function markClaimed() {
             >
                 <CheckCircle2 v-if="result.ok" class="h-5 w-5 shrink-0" />
                 <AlertCircle v-else class="h-5 w-5 shrink-0" />
-                <span>{{ result.message }}<template v-if="result.ok"> Hand over: {{ event.reward_description || 'the reward' }}.</template></span>
+                <span>{{ result.message }}<template v-if="result.ok"> Hand over: {{ given }}.</template></span>
             </div>
 
             <div class="rounded-xl border bg-card shadow-sm overflow-hidden">
@@ -107,13 +134,15 @@ function markClaimed() {
                     <template v-if="event.is_stamp_card">
                         <div v-if="card?.state === 'claimed'" class="rounded-lg border border-red-400/60 bg-red-500/10 p-3 text-sm text-red-500" role="alert">
                             <p class="font-bold">Card #{{ card.number }}'s reward was already claimed.</p>
+                            <p v-if="card.reward" class="mt-1 text-xs">Given: <b>{{ card.reward.summary }}</b></p>
                             <p class="mt-0.5 text-xs">{{ card.claimed_at }}<template v-if="card.claimed_by"> · by {{ card.claimed_by }}</template>. This QR can't be used again.</p>
                             <p v-if="progress.claimable_card" class="mt-2 text-xs font-semibold">Card #{{ progress.claimable_card }} is complete — ask the customer to refresh their stamp card for its new QR.</p>
                         </div>
-                        <div v-else-if="card?.state === 'ready'" class="space-y-2">
+                        <div v-else-if="card?.state === 'ready'" class="space-y-3">
                             <p class="text-sm text-center">
-                                Card #{{ card.number }} complete — give <b>{{ event.reward_description || 'the reward' }}</b>, then mark it claimed.
+                                Card #{{ card.number }} complete<template v-if="event.reward_description"> — <b>{{ event.reward_description }}</b></template>. Record what you gave, then mark it claimed.
                             </p>
+                            <RewardForm v-model="reward" :products="products ?? []" :error="rewardError" />
                             <button
                                 type="button"
                                 :disabled="form.processing"
@@ -135,9 +164,12 @@ function markClaimed() {
                     <div v-if="redemptions?.length" class="space-y-1.5">
                         <p class="text-xs font-bold uppercase tracking-wider text-muted-foreground">Previous rewards</p>
                         <div class="divide-y rounded-lg border text-sm">
-                            <div v-for="r in redemptions ?? []" :key="r.card_number" class="flex justify-between gap-3 px-3 py-2">
-                                <span>Card {{ r.card_number }} <span class="text-xs text-muted-foreground">· {{ r.cashier ?? '—' }}</span></span>
-                                <span class="text-xs text-muted-foreground shrink-0">{{ r.redeemed_at }}</span>
+                            <div v-for="r in redemptions ?? []" :key="r.card_number" class="px-3 py-2">
+                                <div class="flex justify-between gap-3">
+                                    <span class="font-semibold">Card {{ r.card_number }} <span class="text-xs font-normal text-muted-foreground">· {{ r.cashier ?? '—' }}</span></span>
+                                    <span class="text-xs text-muted-foreground shrink-0">{{ r.redeemed_at }}</span>
+                                </div>
+                                <p class="mt-0.5 text-xs text-muted-foreground">{{ r.reward.summary }}</p>
                             </div>
                         </div>
                     </div>

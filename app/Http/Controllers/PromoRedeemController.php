@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Customer;
+use App\Models\Product;
 use App\Models\PromoEvent;
 use App\Models\PromoRedemption;
 use App\Services\PromoStampService;
@@ -10,6 +11,7 @@ use App\Support\PromoRedeemCode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -35,6 +37,7 @@ class PromoRedeemController extends Controller
 
         return Inertia::render('PromoRedeemPage', $card
             ? $this->present(...$card) + [
+                'products'  => $this->productList(),
                 'redeemUrl' => $request->getRequestUri(),
                 'result'    => session('promo_redeem'),
                 'invalid'   => false,
@@ -47,7 +50,7 @@ class PromoRedeemController extends Controller
         $card = $this->resolve($request->fullUrl(), $promoEvent, $customer);
         abort_unless($card, 403, 'This reward code is not valid.');
 
-        $result = $this->stamps->redeem($card[0], $card[1], $request->user(), null, $card[2]);
+        $result = $this->stamps->redeem($card[0], $card[1], $request->user(), null, $card[2], $this->validatedReward($request));
 
         return redirect()->to($request->getRequestUri())->with('promo_redeem', [
             'ok'      => $result['ok'],
@@ -59,7 +62,7 @@ class PromoRedeemController extends Controller
 
     public function scanner(): Response
     {
-        return Inertia::render('PromoScanPage');
+        return Inertia::render('PromoScanPage', ['products' => $this->productList()]);
     }
 
     /** Scanned QR text or typed code → the customer's card. */
@@ -83,7 +86,7 @@ class PromoRedeemController extends Controller
             return response()->json(['message' => 'That code isn\'t a valid reward QR.'], 422);
         }
 
-        $result = $this->stamps->redeem($card[0], $card[1], $request->user(), null, $card[2]);
+        $result = $this->stamps->redeem($card[0], $card[1], $request->user(), null, $card[2], $this->validatedReward($request));
 
         return response()->json([
             'ok'      => $result['ok'],
@@ -93,6 +96,49 @@ class PromoRedeemController extends Controller
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────
+
+    /**
+     * What the cashier gave: products (searchable list, several allowed) and/or cash.
+     * At least one is required so every reward is recorded.
+     */
+    private function validatedReward(Request $request): array
+    {
+        $data = $request->validate([
+            'items'              => ['nullable', 'array', 'max:20'],
+            'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
+            'items.*.quantity'   => ['required', 'integer', 'min:1', 'max:50'],
+            'cash_amount'        => ['nullable', 'numeric', 'min:0', 'max:100000'],
+            'notes'              => ['nullable', 'string', 'max:255'],
+        ], [], ['items.*.product_id' => 'product', 'cash_amount' => 'cash amount']);
+
+        $items = array_values($data['items'] ?? []);
+        $cash  = (float) ($data['cash_amount'] ?? 0);
+
+        if (! $items && $cash <= 0) {
+            throw ValidationException::withMessages([
+                'reward' => 'Add the product(s) you gave, or a cash amount, to record the reward.',
+            ]);
+        }
+
+        return ['items' => $items, 'cash' => $cash, 'notes' => $data['notes'] ?? null];
+    }
+
+    /** Active products for the searchable reward picker. */
+    private function productList(): array
+    {
+        return Product::where('is_active', true)
+            ->with('category:id,name')
+            ->orderBy('name')
+            ->get(['id', 'name', 'price', 'category_id'])
+            ->map(fn ($p) => [
+                'id'       => $p->id,
+                'name'     => $p->name,
+                'price'    => (float) $p->price,
+                'category' => $p->category?->name,
+            ])
+            ->values()
+            ->all();
+    }
 
     /** @return array{0:PromoEvent,1:Customer,2:int}|null */
     private function resolve(string $url, int $eventId, int $customerId): ?array
@@ -142,6 +188,7 @@ class PromoRedeemController extends Controller
                 'state'      => $state,
                 'claimed_at' => $claimed?->redeemed_at->setTimezone($tz)->format('M d, Y h:i A'),
                 'claimed_by' => $claimed?->cashier?->name,
+                'reward'     => $claimed?->load('items')->rewardDetails(),
             ],
             'event' => [
                 'id'                 => $event->id,
@@ -150,6 +197,8 @@ class PromoRedeemController extends Controller
                 'accent_color'       => $event->accent_color,
                 'status'             => $event->status(),
                 'is_stamp_card'      => $event->isStampCard(),
+                'reward_products'    => $event->rewardProducts(),
+                'reward_cash_amount' => $event->reward_cash_amount !== null ? (float) $event->reward_cash_amount : null,
             ],
             'customer' => [
                 'name'  => $customer->name,
@@ -157,7 +206,7 @@ class PromoRedeemController extends Controller
                 'phone' => $customer->phone,
             ],
             'progress'    => $progress,
-            'redemptions' => PromoRedemption::with('cashier:id,name')
+            'redemptions' => PromoRedemption::with(['cashier:id,name', 'items'])
                 ->where('promo_event_id', $event->id)
                 ->where('customer_id', $customer->id)
                 ->latest('redeemed_at')
@@ -167,6 +216,7 @@ class PromoRedeemController extends Controller
                     'card_number' => $r->card_number,
                     'cashier'     => $r->cashier?->name,
                     'redeemed_at' => $r->redeemed_at->setTimezone($tz)->format('M d, Y h:i A'),
+                    'reward'      => $r->rewardDetails(),
                 ]),
         ];
     }
