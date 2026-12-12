@@ -43,6 +43,12 @@ Route::get('/public/orders/{token}', [\App\Http\Controllers\PublicOrderControlle
     ->where('token', '[0-9a-f]{32}')
     ->name('public.orders.show');
 
+// One login for customers and staff (homepage "Log in")
+Route::get('/signin', [\App\Http\Controllers\UnifiedLoginController::class, 'show'])->name('signin');
+Route::post('/signin', [\App\Http\Controllers\UnifiedLoginController::class, 'store'])
+    ->middleware('throttle:20,1')
+    ->name('signin.store');
+
 // ── Promo & Events: customer (guest) accounts ────────────────────────────────
 // Customers use their own `customer` guard and can only see their details and
 // promo cards. Staff routes below use the default `web` guard.

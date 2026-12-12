@@ -170,6 +170,7 @@ onUnmounted(() => {
                 <div class="nav-actions">
                     <Link v-if="$page.props.auth?.user" :href="dashboard()" class="staff-link">Dashboard</Link>
                     <Link v-if="$page.props.customerAuth" href="/customer" class="staff-link customer-link">My promo cards</Link>
+                    <Link v-if="!$page.props.auth?.user && !$page.props.customerAuth" href="/signin" class="staff-link customer-link">Log in</Link>
                     <a href="#menu" class="nav-cta">Explore menu <ArrowUpRight :size="16" aria-hidden="true" /></a>
                     <button class="mobile-menu-button" type="button" :aria-expanded="mobileNavOpen" aria-label="Toggle menu" @click="toggleMobileNav">
                         <X v-if="mobileNavOpen" :size="21" aria-hidden="true" />
@@ -183,6 +184,7 @@ onUnmounted(() => {
                 <a href="#find-us" @click="mobileNavOpen=false">Find us</a>
                 <Link v-if="$page.props.auth?.user" :href="dashboard()" @click="mobileNavOpen=false">Dashboard</Link>
                 <Link v-if="$page.props.customerAuth" href="/customer" @click="mobileNavOpen=false">My promo cards · {{ ($page.props.customerAuth as any).name }}</Link>
+                <Link v-if="!$page.props.auth?.user && !$page.props.customerAuth" href="/signin" @click="mobileNavOpen=false">Log in</Link>
             </div>
         </header>
 

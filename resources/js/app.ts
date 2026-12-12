@@ -23,6 +23,7 @@ createInertiaApp({
                 return null;
             case name === 'PrintingArchitecture':
                 return null;
+            case name === 'SignIn':
             case name.startsWith('customer/'):
                 return null;
             case name.startsWith('auth/'):
