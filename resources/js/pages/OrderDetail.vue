@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { Head, router } from '@inertiajs/vue3'
-import { ArrowLeft, ShoppingBag, User, MapPin, Clock, CreditCard, Package, Receipt, Printer, Pencil, X, Plus, Minus, Trash2, Check, Search, Eye, Copy, ArrowUpRight, Flame } from 'lucide-vue-next'
+import { ArrowLeft, ShoppingBag, User, MapPin, Clock, CreditCard, Package, Receipt, Printer, Pencil, X, Plus, Minus, Trash2, Check, Search, Eye, Copy, ArrowUpRight, Flame, Ticket, ChevronDown, Wallet, CheckCircle2 } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import api from '@/utils/api'
 
@@ -29,6 +29,8 @@ interface Order {
     notes: string | null; subtotal: number; discount_amount: number; tax_amount: number; total_amount: number
     created_at: string; completed_at: string | null; created_by: string | null
     public_token: string | null
+    claim_code: string | null
+    stamp_claims: { event: string | null; customer: string | null; stamps: number; claimed_at: string | null }[]
     items: OrderItem[]; payments: Payment[]
 }
 interface Product { id: number; name: string; price: number; category?: { name: string } | null }
@@ -54,6 +56,47 @@ const copyPublicUrl = async () => {
     urlCopied.value = true
     setTimeout(() => { urlCopied.value = false }, 2000)
 }
+
+// ── Stamp code (read out to customers without a printed receipt) ──
+const codeCopied = ref(false)
+const fmtCode = (c: string) => `${c.slice(0, 3)} ${c.slice(3)}`
+const copyCode = async () => {
+    if (!props.order.claim_code) return
+    try { await navigator.clipboard.writeText(props.order.claim_code) } catch { /* blocked */ }
+    codeCopied.value = true
+    setTimeout(() => { codeCopied.value = false }, 1800)
+}
+
+// Side sections fold on phones, open on larger screens.
+const isMobile = ref(false)
+let mq: MediaQueryList | null = null
+const syncMq = () => { isMobile.value = !!mq?.matches }
+onMounted(() => { mq = window.matchMedia('(max-width: 640px)'); syncMq(); mq.addEventListener('change', syncMq) })
+onBeforeUnmount(() => mq?.removeEventListener('change', syncMq))
+
+const totalQty = computed(() => props.order.items.reduce((s, i) => s + i.quantity, 0))
+const paidAmount = computed(() => props.order.payments.filter(p => p.status === 'completed').reduce((s, p) => s + p.amount, 0))
+const tenderLabel = computed(() => [...new Set(props.order.payments.map(p => p.tender))].join(' + ') || '—')
+const fmtTime = (s: string | null) => s
+    ? new Date(s.replace(' ', 'T')).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', hour12: true })
+    : '—'
+const prepMinutes = computed(() => {
+    if (!props.order.completed_at || !props.order.created_at) return null
+    const m = Math.round((new Date(props.order.completed_at.replace(' ', 'T')).getTime() - new Date(props.order.created_at.replace(' ', 'T')).getTime()) / 60000)
+    return m >= 0 ? m : null
+})
+// One line per customer: "Ana Reyes · +1 Test xmas, +1 Holiday Brew"
+const claimsByCustomer = computed(() => {
+    const m = new Map<string, { customer: string; parts: string[]; at: string | null }>()
+    for (const c of props.order.stamp_claims) {
+        const k = c.customer ?? 'Customer'
+        const e = m.get(k) ?? { customer: k, parts: [], at: c.claimed_at }
+        e.parts.push(`+${c.stamps} ${c.event ?? ''}`.trim())
+        m.set(k, e)
+    }
+    return [...m.values()]
+})
+const scrollToItems = () => document.getElementById('order-items')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
 const products     = ref<Product[]>([])
 const productSearch = ref('')
@@ -121,6 +164,7 @@ const startEdit = async () => {
 }
 
 const cancelEdit = () => { editing.value = false }
+const hideDropdownSoon = () => { setTimeout(() => { showDropdown.value = false }, 150) }
 
 const addProduct = (p: Product) => {
     const existing = editItems.value.find(i => i.product_id === p.id)
@@ -174,14 +218,14 @@ const reprintReceipt = async () => {
 
     <div class="order-page">
 
-        <!-- ── Page heading ── -->
+        <!-- ── Heading ── -->
         <header class="order-heading">
             <div class="heading-left">
-                <button class="back-btn" @click="goBack()" title="Back">
-                    <ArrowLeft :size="15" />
+                <button class="back-btn" @click="goBack()" title="Back" aria-label="Back">
+                    <ArrowLeft :size="16" />
                 </button>
-                <div>
-                    <p class="eyebrow"><Flame :size="13" aria-hidden="true" /> LOAD CAFE / ORDER DETAIL</p>
+                <div class="min-w-0">
+                    <p class="eyebrow"><Flame :size="12" aria-hidden="true" /> Order detail</p>
                     <h1>Order <em>#{{ order.id }}</em></h1>
                     <p class="heading-sub">
                         {{ order.order_type_label }}
@@ -191,65 +235,86 @@ const reprintReceipt = async () => {
                 </div>
             </div>
             <div class="heading-actions">
-                <button v-if="!editing" class="action-ghost" @click="startEdit">
-                    <Pencil :size="14" /> Edit
-                </button>
-                <button v-if="publicUrl" class="action-ghost" @click="showPublicUrl = true">
-                    <Eye :size="14" /> Share
-                </button>
+                <button v-if="!editing" class="action-ghost" @click="startEdit"><Pencil :size="14" /> Edit</button>
+                <button v-if="publicUrl" class="action-ghost" @click="showPublicUrl = true"><Eye :size="14" /> Share</button>
                 <button class="action-primary" :disabled="printing" @click="reprintReceipt">
                     <Printer :size="14" /> {{ printing ? 'Printing…' : 'Reprint' }}
                 </button>
             </div>
         </header>
 
-        <!-- ── Status bar ── -->
-        <section class="status-bar">
-            <div class="status-bar-left">
-                <span class="status-indicator" :class="`status-${order.status}`">
-                    <span class="status-dot" :class="['pending','preparing'].includes(order.status) ? 'dot-pulse' : ''" />
-                    {{ statusLabel[order.status] ?? order.status }}
-                </span>
-                <span class="pay-indicator" :class="`pay-${order.payment_status}`">
-                    {{ payLabel[order.payment_status] ?? order.payment_status }}
-                </span>
-                <span v-if="order.queue_number" class="queue-badge">Queue {{ order.queue_number }}</span>
+        <!-- ── Summary: status + total + quick stats in one card ── -->
+        <section class="hero" aria-label="Order summary">
+            <div class="hero-top">
+                <div class="chips">
+                    <span class="status-indicator" :class="`status-${order.status}`">
+                        <span class="status-dot" :class="['pending','preparing'].includes(order.status) ? 'dot-pulse' : ''" />
+                        {{ statusLabel[order.status] ?? order.status }}
+                    </span>
+                    <span class="pay-indicator" :class="`pay-${order.payment_status}`">{{ payLabel[order.payment_status] ?? order.payment_status }}</span>
+                    <span v-if="order.queue_number" class="queue-badge">Q{{ order.queue_number }}</span>
+                </div>
+                <span class="placed-time"><Clock :size="12" /> {{ fmtDatetime(order.created_at) }}</span>
             </div>
-            <div class="status-bar-right">
-                <span class="placed-time">Placed {{ fmtDatetime(order.created_at) }}</span>
+
+            <div class="hero-total">
+                <p>Order total</p>
+                <strong>{{ fmt(order.total_amount) }}</strong>
+                <span v-if="order.discount_amount > 0">after −{{ fmt(order.discount_amount) }} discount</span>
+            </div>
+
+            <div class="hero-stats">
+                <button type="button" class="hstat" @click="scrollToItems">
+                    <Package :size="14" />
+                    <span class="hstat-label">Items</span>
+                    <span class="hstat-value">{{ order.items.length }} <small>· {{ totalQty }} qty</small></span>
+                </button>
+                <div class="hstat">
+                    <Wallet :size="14" />
+                    <span class="hstat-label">Paid via</span>
+                    <span class="hstat-value">{{ order.payments.length ? tenderLabel : (order.payment_status === 'paid' ? 'Paid' : 'Unpaid') }}</span>
+                </div>
+                <div class="hstat">
+                    <CheckCircle2 :size="14" />
+                    <span class="hstat-label">Completed</span>
+                    <span class="hstat-value">
+                        <template v-if="order.completed_at">{{ fmtTime(order.completed_at) }} <small v-if="prepMinutes !== null">· {{ prepMinutes }}m</small></template>
+                        <template v-else>{{ order.status === 'completed' ? 'Done' : order.status === 'cancelled' ? 'Cancelled' : 'Not yet' }}</template>
+                    </span>
+                </div>
+                <div v-if="totalCost > 0" class="hstat">
+                    <Receipt :size="14" />
+                    <span class="hstat-label">Profit</span>
+                    <span class="hstat-value" :class="grossProfit >= 0 ? 'profit-pos' : 'profit-neg'">{{ fmt(grossProfit) }}</span>
+                </div>
             </div>
         </section>
 
-        <!-- ── Metric cards ── -->
-        <section class="metric-row" aria-label="Order summary">
-            <article class="metric metric-featured">
-                <p>Order total</p>
-                <strong>{{ fmt(order.total_amount) }}</strong>
-                <span>
-                    <template v-if="order.discount_amount > 0">After −{{ fmt(order.discount_amount) }} discount</template>
-                    <template v-else>Including all items</template>
-                </span>
-            </article>
-            <article class="metric">
-                <p>Items</p>
-                <strong>{{ order.items.length }}</strong>
-                <span>{{ order.items.reduce((s,i) => s + i.quantity, 0) }} total quantity</span>
-            </article>
-            <article class="metric">
-                <p>Completed</p>
-                <strong>{{ order.completed_at ? fmtDatetime(order.completed_at).split(',')[0] : '—' }}</strong>
-                <span>{{ order.completed_at ? fmtDatetime(order.completed_at) : 'Not yet completed' }}</span>
-            </article>
-            <article class="metric" v-if="totalCost > 0">
-                <p>Gross profit</p>
-                <strong :class="grossProfit >= 0 ? 'profit-pos' : 'profit-neg'">{{ fmt(grossProfit) }}</strong>
-                <span>COGS {{ fmt(totalCost) }}</span>
-            </article>
-            <article class="metric" v-else>
-                <p>Payment method</p>
-                <strong>{{ order.payments.length ? order.payments[0].tender : '—' }}</strong>
-                <span>{{ order.payments.length }} payment{{ order.payments.length !== 1 ? 's' : '' }} recorded</span>
-            </article>
+        <!-- ── Stamp code ── -->
+        <section v-if="order.claim_code" class="stamp-card" aria-label="Stamp code">
+            <div class="stamp-left">
+                <p class="eyebrow stamp-eyebrow"><Ticket :size="12" /> Stamp code</p>
+                <button type="button" class="stamp-code" :aria-label="'Copy stamp code ' + order.claim_code.split('').join(' ')" @click="copyCode">
+                    {{ fmtCode(order.claim_code) }}
+                    <Check v-if="codeCopied" :size="15" class="stamp-copy-icon" />
+                    <Copy v-else :size="15" class="stamp-copy-icon" />
+                </button>
+                <p class="stamp-hint">{{ codeCopied ? 'Copied!' : 'Customer enters this in “My promo cards” — tap to copy.' }}</p>
+            </div>
+            <div class="stamp-right">
+                <template v-if="claimsByCustomer.length">
+                    <div v-for="c in claimsByCustomer" :key="c.customer" class="stamp-claimed">
+                        <CheckCircle2 :size="14" />
+                        <div class="min-w-0">
+                            <strong>{{ c.customer }} <span class="claimed-at">· {{ fmtTime(c.at) }}</span></strong>
+                            <small>{{ c.parts.join(', ') }}</small>
+                        </div>
+                    </div>
+                </template>
+                <p v-else class="stamp-open">
+                    {{ order.payment_status === 'paid' ? 'Not claimed yet' : 'Claimable once paid' }}
+                </p>
+            </div>
         </section>
 
         <div class="columns">
@@ -304,7 +369,7 @@ const reprintReceipt = async () => {
                         <input
                             v-model="productSearch"
                             @focus="showDropdown = true"
-                            @blur="setTimeout(() => showDropdown = false, 150)"
+                            @blur="hideDropdownSoon"
                             placeholder="Search product name…"
                             class="search-input"
                         />
@@ -330,34 +395,27 @@ const reprintReceipt = async () => {
                     </div>
                 </section>
 
-                <!-- ── Items panel ── -->
-                <section v-else class="panel">
+                <!-- ── Items ── -->
+                <section v-else id="order-items" class="panel">
                     <div class="panel-heading">
-                        <div>
-                            <p class="eyebrow"><Package :size="12" /> ORDER ITEMS</p>
-                            <h2>Items <span class="count-badge">{{ order.items.reduce((s,i) => s+i.quantity, 0) }} qty</span></h2>
-                        </div>
+                        <h2><Package :size="15" class="h2-icon" /> Items <span class="count-badge">{{ totalQty }} qty</span></h2>
                     </div>
 
                     <!-- Mobile list -->
                     <div class="items-mobile">
                         <div v-for="item in order.items" :key="item.id" class="item-mobile-row">
-                            <div class="item-mobile-top">
-                                <div>
-                                    <strong>{{ item.product_name }}</strong>
-                                    <small v-if="item.category_name">{{ item.category_name }}</small>
+                            <span class="qty-pill">{{ item.quantity }}×</span>
+                            <div class="item-mobile-body">
+                                <strong>{{ item.product_name }}</strong>
+                                <small>
+                                    {{ fmt(item.unit_price) }} each<template v-if="item.category_name"> · {{ item.category_name }}</template>
+                                </small>
+                                <div v-if="item.modifiers.length" class="mod-tags">
+                                    <span v-for="m in item.modifiers" :key="m.name" class="mod-tag">+{{ m.name }} ({{ fmt(m.price) }})</span>
                                 </div>
-                                <strong class="item-subtotal">{{ fmt(item.subtotal) }}</strong>
+                                <p v-if="item.special_instructions" class="item-note">"{{ item.special_instructions }}"</p>
                             </div>
-                            <div class="item-mobile-meta">
-                                <span class="qty-pill">× {{ item.quantity }}</span>
-                                <span>@ {{ fmt(item.unit_price) }}</span>
-                                <span v-if="item.unit_cost > 0" class="cost-note">cost {{ fmt(item.cost_subtotal) }}</span>
-                            </div>
-                            <div v-if="item.modifiers.length" class="mod-tags">
-                                <span v-for="m in item.modifiers" :key="m.name" class="mod-tag">+{{ m.name }} ({{ fmt(m.price) }})</span>
-                            </div>
-                            <p v-if="item.special_instructions" class="item-note">"{{ item.special_instructions }}"</p>
+                            <strong class="item-subtotal">{{ fmt(item.subtotal) }}</strong>
                         </div>
                     </div>
 
@@ -391,11 +449,23 @@ const reprintReceipt = async () => {
                             </tbody>
                         </table>
                     </div>
+
+                    <!-- Bill breakdown sits right under the items -->
+                    <dl class="bill">
+                        <div><dt>Subtotal</dt><dd>{{ fmt(order.subtotal) }}</dd></div>
+                        <div v-if="order.discount_amount > 0" class="row-discount"><dt>Discount</dt><dd>−{{ fmt(order.discount_amount) }}</dd></div>
+                        <div v-if="order.tax_amount > 0"><dt>Tax</dt><dd>{{ fmt(order.tax_amount) }}</dd></div>
+                        <div class="bill-total"><dt>Total</dt><dd>{{ fmt(order.total_amount) }}</dd></div>
+                        <template v-if="totalCost > 0">
+                            <div><dt>COGS</dt><dd class="muted">−{{ fmt(totalCost) }}</dd></div>
+                            <div><dt>Gross profit</dt><dd :class="grossProfit >= 0 ? 'profit-pos' : 'profit-neg'">{{ fmt(grossProfit) }}</dd></div>
+                        </template>
+                    </dl>
                 </section>
 
                 <!-- ── Notes ── -->
-                <section v-if="order.notes" class="panel">
-                    <p class="eyebrow" style="margin-bottom:12px;"><Package :size="12" /> ORDER NOTES</p>
+                <section v-if="order.notes" class="panel notes-panel">
+                    <p class="eyebrow" style="margin-bottom:8px;"><Package :size="12" /> Notes</p>
                     <p class="notes-text">{{ order.notes }}</p>
                 </section>
 
@@ -404,99 +474,29 @@ const reprintReceipt = async () => {
             <aside class="side-col">
 
                 <!-- ── Customer ── -->
-                <section v-if="order.customer_name || order.table_number || order.customer_contact || order.customer_address" class="panel">
-                    <div class="panel-heading">
-                        <div>
-                            <p class="eyebrow"><User :size="12" /> CUSTOMER</p>
-                            <h2>{{ order.customer_name ?? 'Walk-in' }}</h2>
-                        </div>
-                    </div>
+                <details v-if="order.customer_name || order.table_number || order.customer_contact || order.customer_address" class="fold" :open="!isMobile">
+                    <summary>
+                        <User :size="14" class="fold-icon" />
+                        <span class="fold-title">Customer</span>
+                        <span class="fold-peek">{{ order.customer_name ?? (order.table_number ? 'Table ' + order.table_number : 'Walk-in') }}</span>
+                        <ChevronDown :size="16" class="fold-chev" />
+                    </summary>
                     <dl class="summary-list">
-                        <div v-if="order.table_number">
-                            <dt>Table</dt>
-                            <dd>{{ order.table_number }}</dd>
-                        </div>
-                        <div v-if="order.customer_contact">
-                            <dt>Contact</dt>
-                            <dd>{{ order.customer_contact }}</dd>
-                        </div>
-                        <div v-if="order.customer_address">
-                            <dt><MapPin :size="11" /> Address</dt>
-                            <dd>{{ order.customer_address }}</dd>
-                        </div>
+                        <div v-if="order.customer_name"><dt>Name</dt><dd>{{ order.customer_name }}</dd></div>
+                        <div v-if="order.table_number"><dt>Table</dt><dd>{{ order.table_number }}</dd></div>
+                        <div v-if="order.customer_contact"><dt>Contact</dt><dd><a :href="`tel:${order.customer_contact}`" class="link">{{ order.customer_contact }}</a></dd></div>
+                        <div v-if="order.customer_address"><dt><MapPin :size="11" /> Address</dt><dd>{{ order.customer_address }}</dd></div>
                     </dl>
-                </section>
-
-                <!-- ── Timeline ── -->
-                <section class="panel">
-                    <div class="panel-heading">
-                        <div>
-                            <p class="eyebrow"><Clock :size="12" /> TIMELINE</p>
-                            <h2>Key times</h2>
-                        </div>
-                    </div>
-                    <dl class="summary-list">
-                        <div>
-                            <dt>Placed</dt>
-                            <dd>{{ fmtDatetime(order.created_at) }}</dd>
-                        </div>
-                        <div>
-                            <dt>Completed</dt>
-                            <dd>{{ fmtDatetime(order.completed_at) }}</dd>
-                        </div>
-                        <div v-if="order.created_by">
-                            <dt>Cashier</dt>
-                            <dd>{{ order.created_by }}</dd>
-                        </div>
-                    </dl>
-                </section>
-
-                <!-- ── Totals ── -->
-                <section class="panel">
-                    <div class="panel-heading">
-                        <div>
-                            <p class="eyebrow"><Receipt :size="12" /> TOTALS</p>
-                            <h2>Bill breakdown</h2>
-                        </div>
-                    </div>
-                    <dl class="summary-list">
-                        <div>
-                            <dt>Subtotal</dt>
-                            <dd>{{ fmt(order.subtotal) }}</dd>
-                        </div>
-                        <div v-if="order.discount_amount > 0" class="row-discount">
-                            <dt>Discount</dt>
-                            <dd>−{{ fmt(order.discount_amount) }}</dd>
-                        </div>
-                        <div v-if="order.tax_amount > 0">
-                            <dt>Tax</dt>
-                            <dd>{{ fmt(order.tax_amount) }}</dd>
-                        </div>
-                        <div class="summary-total">
-                            <dt>Total</dt>
-                            <dd>{{ fmt(order.total_amount) }}</dd>
-                        </div>
-                        <template v-if="totalCost > 0">
-                            <div>
-                                <dt>COGS</dt>
-                                <dd class="muted">−{{ fmt(totalCost) }}</dd>
-                            </div>
-                            <div class="summary-total">
-                                <dt>Gross Profit</dt>
-                                <dd :class="grossProfit >= 0 ? 'profit-pos' : 'profit-neg'">{{ fmt(grossProfit) }}</dd>
-                            </div>
-                        </template>
-                    </dl>
-                </section>
+                </details>
 
                 <!-- ── Payments ── -->
-                <section class="panel">
-                    <div class="panel-heading">
-                        <div>
-                            <p class="eyebrow"><CreditCard :size="12" /> PAYMENTS</p>
-                            <h2>Tender records</h2>
-                        </div>
-                    </div>
+                <details class="fold" :open="!isMobile">
+                    <summary>
+                        <CreditCard :size="14" class="fold-icon" />
+                        <span class="fold-title">Payments</span>
+                        <span class="fold-peek">{{ order.payments.length ? fmt(paidAmount || order.payments[0].amount) : 'None' }}</span>
+                        <ChevronDown :size="16" class="fold-chev" />
+                    </summary>
                     <div v-if="order.payments.length === 0" class="empty-note">No payments recorded.</div>
                     <dl v-else class="summary-list">
                         <div v-for="p in order.payments" :key="p.id" class="payment-row">
@@ -507,21 +507,33 @@ const reprintReceipt = async () => {
                             </dt>
                             <dd>
                                 <span class="pay-amount">{{ fmt(p.amount) }}</span>
-                                <small :class="`pay-${p.status}`">{{ p.status }}</small>
+                                <small :class="`pay-${p.status}`" class="pay-status">{{ p.status }}</small>
                             </dd>
                         </div>
                     </dl>
-                </section>
+                </details>
+
+                <!-- ── Timeline ── -->
+                <details class="fold" :open="!isMobile">
+                    <summary>
+                        <Clock :size="14" class="fold-icon" />
+                        <span class="fold-title">Timeline</span>
+                        <span class="fold-peek">{{ fmtTime(order.created_at) }}<template v-if="order.completed_at"> → {{ fmtTime(order.completed_at) }}</template></span>
+                        <ChevronDown :size="16" class="fold-chev" />
+                    </summary>
+                    <ol class="timeline">
+                        <li class="done"><span>Placed</span><time>{{ fmtDatetime(order.created_at) }}</time></li>
+                        <li v-for="p in order.payments" :key="'t'+p.id" :class="p.status === 'completed' ? 'done' : ''"><span>Paid · {{ p.tender }}</span><time>{{ fmtDatetime(p.created_at) }}</time></li>
+                        <li :class="order.completed_at ? 'done' : ''"><span>Completed</span><time>{{ order.completed_at ? fmtDatetime(order.completed_at) : 'Waiting' }}</time></li>
+                    </ol>
+                </details>
 
                 <!-- ── Share link ── -->
-                <section v-if="publicUrl" class="panel share-panel">
-                    <p class="eyebrow"><Eye :size="12" /> PUBLIC LINK</p>
-                    <h2>Customer tracking</h2>
-                    <p class="panel-copy">Share this URL so the customer can track their order status in real time.</p>
-                    <button class="text-link" @click="showPublicUrl = true">
-                        Open share dialog <ArrowUpRight :size="14" />
-                    </button>
-                </section>
+                <button v-if="publicUrl" type="button" class="share-row" @click="showPublicUrl = true">
+                    <Eye :size="15" />
+                    <span><strong>Customer tracking link</strong><small>Share so they can follow the order live</small></span>
+                    <ArrowUpRight :size="15" />
+                </button>
 
             </aside>
         </div>
@@ -530,6 +542,14 @@ const reprintReceipt = async () => {
             <span>LOAD CAFE · ORDER #{{ order.id }}</span>
             <span>{{ order.order_type_label }} · {{ statusLabel[order.status] ?? order.status }}</span>
         </footer>
+
+        <!-- ── Phone action bar ── -->
+        <nav class="mobile-bar" aria-label="Order actions">
+            <button v-if="!editing" class="mb-btn" @click="startEdit"><Pencil :size="16" /><span>Edit</span></button>
+            <button v-else class="mb-btn" @click="cancelEdit"><X :size="16" /><span>Cancel</span></button>
+            <button v-if="publicUrl" class="mb-btn" @click="showPublicUrl = true"><Eye :size="16" /><span>Share</span></button>
+            <button class="mb-primary" :disabled="printing" @click="reprintReceipt"><Printer :size="16" /> {{ printing ? 'Printing…' : 'Reprint' }}</button>
+        </nav>
 
     </div>
 
@@ -595,7 +615,7 @@ const reprintReceipt = async () => {
     width: 34px;
     height: 34px;
     border: 1px solid #d4cdbf;
-    border-radius: 4px;
+    border-radius: 8px;
     background: #fffcf6;
     color: #24231e;
     flex-shrink: 0;
@@ -678,23 +698,6 @@ const reprintReceipt = async () => {
 }
 .icon-btn:hover { background: #efeadf; color: #24231e; }
 
-/* ── Status bar ── */
-.status-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    background: #24231e;
-    color: #f6f2e9;
-    border-radius: 6px;
-    padding: 16px 20px;
-    margin-bottom: 20px;
-}
-.status-bar-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.status-bar-right { font-size: 11px; color: #c3bfb3; white-space: nowrap; }
-.placed-time { font-size: 11px; color: #c3bfb3; }
-
 .status-indicator {
     display: inline-flex;
     align-items: center;
@@ -736,51 +739,9 @@ const reprintReceipt = async () => {
     font-weight: 800;
     border: 1px solid #ffffff30;
     border-radius: 20px;
-    padding: 3px 10px;
+    padding: 4px 10px;
     color: #f6f2e9;
 }
-
-/* ── Metric cards ── */
-.metric-row {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 13px;
-    margin-bottom: 22px;
-}
-.metric {
-    background: #fffcf6;
-    border: 1px solid #ded7cb;
-    padding: 19px;
-    border-radius: 5px;
-}
-.metric-featured {
-    background: #f2e5d8;
-    border-color: #e4c4ab;
-}
-.metric p {
-    font-size: 10px;
-    font-weight: 700;
-    color: #68665f;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-}
-.metric strong {
-    display: block;
-    font-size: clamp(20px, 2.2vw, 30px);
-    letter-spacing: -0.8px;
-    line-height: 1.25;
-    margin: 10px 0 6px;
-    font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
-}
-.metric-featured strong { color: #ad3b19; }
-.metric > span {
-    font-size: 10px;
-    color: #777268;
-    line-height: 1.5;
-}
-.profit-pos { color: #376229; }
-.profit-neg { color: #a03015; }
 
 /* ── Layout columns ── */
 .columns {
@@ -795,8 +756,9 @@ const reprintReceipt = async () => {
 .panel {
     background: #fffcf6;
     border: 1px solid #ded7cb;
-    border-radius: 6px;
-    padding: 21px;
+    border-radius: 12px;
+    box-shadow: 0 8px 20px -16px #24231e99;
+    padding: 18px;
     min-width: 0;
 }
 .panel-heading {
@@ -840,24 +802,6 @@ const reprintReceipt = async () => {
 .empty-note { font-size: 12px; color: #777268; padding: 8px 0; }
 .panel-copy { font-size: 11px; line-height: 1.8; color: #68665f; margin: 8px 0 16px; }
 .notes-text { font-size: 13px; line-height: 1.8; color: #24231e; }
-
-/* ── Items: mobile ── */
-.items-mobile { display: block; }
-.table-scroll { display: none; }
-.item-mobile-row {
-    padding: 14px 0;
-    border-top: 1px solid #ece5da;
-}
-.item-mobile-top { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
-.item-mobile-top strong { font-size: 13px; display: block; line-height: 1.4; }
-.item-mobile-top small { display: block; font-size: 10px; color: #777268; margin-top: 2px; }
-.item-subtotal { font-size: 13px; font-weight: 800; color: #ad3b19; white-space: nowrap; }
-.item-mobile-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; color: #68665f; margin-top: 5px; }
-.qty-pill { background: #efeadf; padding: 2px 8px; border-radius: 3px; font-weight: 700; font-size: 11px; }
-.cost-note { color: #999; }
-.mod-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
-.mod-tag { background: #f2e5d8; color: #ad3b19; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 3px; }
-.item-note { font-size: 11px; color: #777268; font-style: italic; margin-top: 4px; }
 
 /* ── Summary list ── */
 .summary-list { font-size: 12px; }
@@ -1008,10 +952,6 @@ td small { display: block; color: #777268; font-size: 10px; margin-top: 3px; }
 .col-center { text-align: center; }
 .col-right { text-align: right; }
 
-/* ── Share panel ── */
-.share-panel { background: #ebe8d3; border-color: #d0c9af; }
-.share-panel h2 { margin: 8px 0; }
-
 /* ── Footer ── */
 .order-footer {
     display: flex;
@@ -1079,41 +1019,226 @@ td small { display: block; color: #777268; font-size: 10px; margin-top: 3px; }
 .fade-enter-active, .fade-leave-active { transition: opacity 0.18s ease; }
 .fade-enter-from, .fade-leave-to { opacity: 0; }
 
-/* ── Responsive ── */
+/* ── Hero summary ── */
+.hero {
+    background: linear-gradient(160deg, #2b2923 0%, #1f1d19 100%);
+    color: #f6f2e9;
+    border-radius: 14px;
+    padding: 16px 18px 14px;
+    margin-bottom: 14px;
+    box-shadow: 0 14px 30px -18px #24231ecc, 0 2px 6px -2px #24231e40;
+}
+.hero-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.placed-time { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: #c3bfb3; }
+.hero-total { margin: 14px 0 12px; }
+.hero-total p { font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: #a9a497; }
+.hero-total strong { display: block; font-size: clamp(30px, 6vw, 40px); font-weight: 850; letter-spacing: -1.2px; line-height: 1.1; color: #ffb48a; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.hero-total span { font-size: 11px; color: #c3bfb3; }
+.hero-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 1px;
+    background: #ffffff14;
+    border-radius: 10px;
+    overflow: hidden;
+}
+.hstat {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-rows: auto auto;
+    column-gap: 7px;
+    align-items: center;
+    text-align: left;
+    background: #ffffff0a;
+    padding: 9px 11px;
+    color: #f6f2e9;
+    border: none;
+    font: inherit;
+    min-width: 0;
+}
+.hstat > svg { grid-row: 1 / span 2; color: #ffb48a; }
+button.hstat { cursor: pointer; transition: background .15s; }
+button.hstat:hover { background: #ffffff1a; }
+button.hstat:active { transform: scale(.98); }
+.hstat-label { font-size: 9px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; color: #a9a497; }
+.hstat-value { font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hstat-value small { font-weight: 500; color: #c3bfb3; font-size: 11px; }
+.hero .profit-pos { color: #9ad58f; }
+.hero .profit-neg { color: #f39a85; }
 
-/* Tablet: stack main + side vertically; side goes 2-col */
+/* ── Stamp code ── */
+.stamp-card {
+    display: flex;
+    align-items: stretch;
+    gap: 14px;
+    background: #fff7e6;
+    border: 2px dashed #e0a84a;
+    border-radius: 14px;
+    padding: 12px 14px;
+    margin-bottom: 14px;
+    box-shadow: 0 8px 20px -16px #7a4a0c;
+}
+.stamp-left { flex: 1 1 auto; min-width: 0; }
+.stamp-eyebrow { color: #9a5b0b; }
+.stamp-code {
+    display: inline-flex; align-items: center; gap: 8px;
+    margin-top: 4px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 28px; font-weight: 900; letter-spacing: 4px;
+    color: #2b1a05; background: none; border: none; padding: 0;
+    font-variant-numeric: tabular-nums;
+    transition: transform .12s;
+}
+.stamp-code:active { transform: scale(.97); }
+.stamp-copy-icon { color: #b0751c; }
+.stamp-hint { font-size: 11px; color: #7a4a0c; margin-top: 2px; }
+.stamp-right {
+    flex: 0 0 auto; max-width: 48%;
+    display: flex; flex-direction: column; justify-content: center; gap: 6px;
+    border-left: 1px solid #ecd2a3; padding-left: 14px;
+}
+.stamp-claimed { display: flex; gap: 7px; align-items: flex-start; color: #376229; }
+.stamp-claimed svg { flex-shrink: 0; margin-top: 2px; }
+.stamp-claimed strong { display: block; font-size: 12px; color: #24231e; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stamp-claimed small { display: block; font-size: 11px; color: #68665f; }
+.claimed-at { font-weight: 500; color: #68665f; font-size: 11px; }
+.stamp-open { font-size: 11px; font-weight: 700; color: #9a5b0b; background: #fde9c4; border-radius: 999px; padding: 4px 10px; white-space: nowrap; }
+
+/* ── Items ── */
+.h2-icon { display: inline; vertical-align: -2px; color: #ad3b19; margin-right: 4px; }
+.items-mobile { display: block; }
+.table-scroll { display: none; }
+.item-mobile-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: start;
+    padding: 10px 0;
+    border-top: 1px solid #ece5da;
+}
+.item-mobile-row:first-child { border-top: none; padding-top: 0; }
+.item-mobile-body strong { display: block; font-size: 13px; line-height: 1.35; }
+.item-mobile-body small { display: block; font-size: 11px; color: #777268; margin-top: 1px; }
+.item-subtotal { font-size: 13px; font-weight: 800; color: #24231e; white-space: nowrap; }
+.qty-pill { background: #f2e5d8; color: #ad3b19; padding: 2px 7px; border-radius: 6px; font-weight: 800; font-size: 11px; }
+.mod-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.mod-tag { background: #f2e5d8; color: #ad3b19; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 3px; }
+.item-note { font-size: 11px; color: #777268; font-style: italic; margin-top: 3px; }
+.bill { margin-top: 12px; padding-top: 6px; border-top: 1px dashed #d4cdbf; font-size: 12px; }
+.bill > div { display: flex; justify-content: space-between; padding: 4px 0; }
+.bill dt { color: #68665f; }
+.bill dd { font-weight: 700; font-variant-numeric: tabular-nums; }
+.bill-total { margin-top: 4px; padding-top: 8px !important; border-top: 1px solid #ece5da; }
+.bill-total dt, .bill-total dd { font-size: 14px; font-weight: 850; color: #24231e; }
+.notes-panel { background: #fffaf0; }
+
+/* ── Foldable side sections ── */
+.fold {
+    background: #fffcf6;
+    border: 1px solid #ded7cb;
+    border-radius: 12px;
+    padding: 0 14px;
+    box-shadow: 0 6px 16px -14px #24231e80;
+    transition: box-shadow .2s;
+}
+.fold[open] { box-shadow: 0 10px 24px -16px #24231e99; padding-bottom: 6px; }
+.fold summary {
+    list-style: none;
+    display: flex; align-items: center; gap: 8px;
+    padding: 12px 0;
+    cursor: pointer;
+    user-select: none;
+}
+.fold summary::-webkit-details-marker { display: none; }
+.fold-icon { color: #ad3b19; flex-shrink: 0; }
+.fold-title { font-size: 13px; font-weight: 800; }
+.fold-peek { margin-left: auto; font-size: 12px; color: #68665f; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.fold-chev { color: #9a958a; flex-shrink: 0; transition: transform .2s; }
+.fold[open] .fold-chev { transform: rotate(180deg); }
+.fold .summary-list > div:last-child { border-bottom: none; }
+.pay-status { display: block; text-align: right; font-size: 10px; text-transform: capitalize; }
+.link { color: #ad3b19; text-decoration: underline; text-underline-offset: 2px; }
+
+.timeline { list-style: none; padding: 2px 0 8px 4px; margin: 0; }
+.timeline li { position: relative; display: flex; justify-content: space-between; gap: 10px; padding: 6px 0 6px 18px; font-size: 12px; }
+.timeline li::before { content: ''; position: absolute; left: 0; top: 11px; width: 8px; height: 8px; border-radius: 50%; border: 2px solid #c9c2b4; background: #fffcf6; }
+.timeline li:not(:last-child)::after { content: ''; position: absolute; left: 4px; top: 21px; bottom: -6px; width: 1px; background: #ded7cb; }
+.timeline li.done::before { background: #376229; border-color: #376229; }
+.timeline span { font-weight: 700; }
+.timeline time { color: #68665f; text-align: right; }
+
+.share-row {
+    display: flex; align-items: center; gap: 10px;
+    width: 100%; text-align: left;
+    background: #ebe8d3; border: 1px solid #d0c9af; border-radius: 12px;
+    padding: 12px 14px; color: #24231e;
+    transition: transform .12s, box-shadow .2s;
+}
+.share-row:hover { box-shadow: 0 10px 22px -16px #24231e99; }
+.share-row:active { transform: scale(.99); }
+.share-row > span { flex: 1; min-width: 0; }
+.share-row strong { display: block; font-size: 13px; }
+.share-row small { display: block; font-size: 11px; color: #68665f; }
+
+/* ── Phone action bar ── */
+.mobile-bar { display: none; }
+
+/* ── Responsive ── */
 @media (max-width: 960px) {
     .columns { grid-template-columns: 1fr; }
     .side-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-    .metric-row { grid-template-columns: repeat(2, 1fr); }
 }
-
-/* Show desktop table only when there's enough room */
-@media (min-width: 640px) {
+@media (min-width: 641px) {
     .items-mobile { display: none; }
     .table-scroll { display: block; overflow-x: auto; }
 }
-
-/* Phone: single-column everything */
 @media (max-width: 640px) {
-    .order-heading { gap: 12px; }
-    .heading-actions { gap: 7px; }
-    .metric-row { grid-template-columns: repeat(2, 1fr); gap: 10px; }
-    .metric { padding: 14px; }
-    .metric strong { font-size: 20px; }
-    .status-bar { padding: 13px 16px; }
-    .status-bar-right { display: none; }
-    /* Side panels stack vertically on phones */
-    .side-col { display: flex; flex-direction: column; gap: 14px; }
-    .order-footer { flex-direction: column; }
-    .panel { padding: 16px; }
-}
+    .order-page { padding: 14px 12px calc(84px + env(safe-area-inset-bottom)); }
+    .order-heading { margin-bottom: 12px; }
+    .heading-left { gap: 10px; align-items: center; }
+    .back-btn { width: 38px; height: 38px; border-radius: 10px; margin-top: 0; }
+    .order-heading h1 { font-size: 24px; margin: 2px 0 1px; letter-spacing: -0.8px; }
+    .order-heading .eyebrow { font-size: 9px; }
+    .heading-sub { font-size: 12px; }
+    .heading-actions { display: none; }
+    .hero { padding: 14px 14px 12px; border-radius: 14px; }
+    .hero-total { margin: 10px 0; }
+    .hero-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stamp-card { flex-direction: column; gap: 8px; }
+    .stamp-right { max-width: none; border-left: none; padding-left: 0; border-top: 1px solid #ecd2a3; padding-top: 8px; align-items: flex-start; }
+    .stamp-code { font-size: 30px; }
+    .panel { padding: 14px; border-radius: 12px; }
+    .panel-heading { margin-bottom: 10px; }
+    .columns { gap: 12px; }
+    .main-col, .side-col { gap: 10px; }
+    .side-col { display: flex; flex-direction: column; align-items: stretch; }
+    .hstat:last-child:nth-child(odd) { grid-column: 1 / -1; }
+    .order-footer { display: none; }
 
-/* Very small phones: 1-column metrics */
-@media (max-width: 420px) {
-    .metric-row { grid-template-columns: 1fr; }
-    .heading-actions .action-ghost:not(:last-child) { display: none; }
-    .order-heading h1 { font-size: 26px; }
+    .mobile-bar {
+        position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+        display: flex; gap: 8px; align-items: center;
+        padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+        background: #fffcf6ee;
+        backdrop-filter: blur(10px);
+        border-top: 1px solid #ded7cb;
+        box-shadow: 0 -10px 24px -18px #24231e99;
+    }
+    .mb-btn {
+        display: flex; flex-direction: column; align-items: center; gap: 2px;
+        min-width: 56px; padding: 6px 8px; border-radius: 10px;
+        background: none; border: none; color: #24231e; font-size: 10px; font-weight: 700;
+    }
+    .mb-btn:active { background: #efeadf; }
+    .mb-primary {
+        flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px;
+        height: 46px; border-radius: 12px; border: none;
+        background: #c3441c; color: #fff; font-size: 14px; font-weight: 800;
+        box-shadow: 0 8px 18px -10px #c3441c;
+    }
+    .mb-primary:active { transform: scale(.98); }
+    .mb-primary:disabled { opacity: .6; }
 }
 @media (prefers-reduced-motion: reduce) {
     .dot-pulse { animation: none; }

@@ -45,6 +45,16 @@ class OrderDetailPageController extends Controller
             'completed_at'     => $order->completed_at?->toDateTimeString(),
             'created_by'       => $order->user?->name,
             'public_token'     => $order->public_token,
+            'claim_code'       => $order->claim_code,
+            // Who collected stamps with this receipt (QR or typed code).
+            'stamp_claims'     => \App\Models\PromoClaim::with(['event:id,name', 'customer:id,name'])
+                ->where('order_id', $order->id)->get()
+                ->map(fn ($c) => [
+                    'event'      => $c->event?->name,
+                    'customer'   => $c->customer?->name,
+                    'stamps'     => $c->stamps_count,
+                    'claimed_at' => $c->claimed_at?->toDateTimeString(),
+                ])->values(),
             'items'            => $order->items->map(fn ($item) => [
                 'id'                   => $item->id,
                 'product_id'           => $item->product_id,
