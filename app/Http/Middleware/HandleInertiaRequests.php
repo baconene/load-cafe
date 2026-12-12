@@ -31,6 +31,8 @@ class HandleInertiaRequests extends Middleware
                 'roles' => $user ? $user->getRoleNames() : [],
                 'permissions' => $user ? $user->getAllPermissions()->pluck('name') : [],
             ],
+            // Signed-in café guest (Promo & Events), if any — separate from staff `auth`.
+            'customerAuth' => ($customer = $request->user('customer')) ? ['name' => $customer->name] : null,
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
             'logoUrl' => Storage::disk('public')->exists('logo/current.png')
                 ? Storage::disk('public')->url('logo/current.png')

@@ -3,7 +3,11 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\Customer;
 use App\Models\PromoClaim;
+use App\Models\PromoRedemption;
+use App\Services\PromoStampService;
+use Illuminate\Support\Carbon;
 use App\Models\PromoEvent;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -76,6 +80,89 @@ class PromoEventController extends Controller
             ]);
 
         return response()->json(['data' => $claims]);
+    }
+
+    /**
+     * Every customer on this promo with their card status:
+     * stamps, completed cards, rewards claimed / waiting.
+     */
+    public function customers(PromoEvent $promoEvent, PromoStampService $stamps): JsonResponse
+    {
+        $tz = 'Asia/Manila';
+
+        $claimStats = PromoClaim::query()
+            ->where('promo_event_id', $promoEvent->id)
+            ->selectRaw('customer_id, COUNT(*) as receipts, SUM(stamps_count) as stamps, MAX(claimed_at) as last_claimed_at')
+            ->groupBy('customer_id')
+            ->get()
+            ->keyBy('customer_id');
+
+        $redeemStats = PromoRedemption::query()
+            ->where('promo_event_id', $promoEvent->id)
+            ->selectRaw('customer_id, COUNT(*) as redeemed, MAX(redeemed_at) as last_redeemed_at')
+            ->groupBy('customer_id')
+            ->get()
+            ->keyBy('customer_id');
+
+        $rows = Customer::whereIn('id', $claimStats->keys()->merge($redeemStats->keys())->unique())
+            ->get(['id', 'name', 'email', 'phone'])
+            ->map(function (Customer $c) use ($promoEvent, $stamps, $claimStats, $redeemStats, $tz) {
+                $claim    = $claimStats->get($c->id);
+                $redeem   = $redeemStats->get($c->id);
+                $progress = $stamps->cardProgress($promoEvent, (int) ($claim->stamps ?? 0), (int) ($redeem->redeemed ?? 0));
+
+                $status = $progress['rewards_available'] > 0 ? 'reward_ready'
+                    : ($progress['rewards_redeemed'] > 0 ? 'claimed' : 'in_progress');
+
+                $fmt = fn ($v) => $v ? Carbon::parse($v)->setTimezone($tz)->format('M d, Y h:i A') : null;
+
+                return [
+                    'id'               => $c->id,
+                    'name'             => $c->name,
+                    'email'            => $c->email,
+                    'phone'            => $c->phone,
+                    'receipts'         => (int) ($claim->receipts ?? 0),
+                    'status'           => $status,
+                    'progress'         => $progress,
+                    'last_claimed_at'  => $fmt($claim->last_claimed_at ?? null),
+                    'last_redeemed_at' => $fmt($redeem->last_redeemed_at ?? null),
+                    '_sort'            => max((string) ($claim->last_claimed_at ?? ''), (string) ($redeem->last_redeemed_at ?? '')),
+                ];
+            })
+            ->sortByDesc('_sort')
+            ->map(fn ($r) => collect($r)->except('_sort')->all())
+            ->values();
+
+        return response()->json(['data' => $rows]);
+    }
+
+    /** One customer's receipts and rewards for this promo. */
+    public function customer(PromoEvent $promoEvent, Customer $customer): JsonResponse
+    {
+        $tz = 'Asia/Manila';
+
+        return response()->json(['data' => [
+            'receipts' => PromoClaim::where('promo_event_id', $promoEvent->id)
+                ->where('customer_id', $customer->id)
+                ->latest('claimed_at')
+                ->get()
+                ->map(fn ($c) => [
+                    'order_id'   => $c->order_id,
+                    'stamps'     => $c->stamps_count,
+                    'claimed_at' => $c->claimed_at->setTimezone($tz)->format('M d, Y h:i A'),
+                ]),
+            'rewards' => PromoRedemption::with('cashier:id,name')
+                ->where('promo_event_id', $promoEvent->id)
+                ->where('customer_id', $customer->id)
+                ->latest('redeemed_at')
+                ->get()
+                ->map(fn ($r) => [
+                    'card_number' => $r->card_number,
+                    'reward'      => $r->reward_description,
+                    'cashier'     => $r->cashier?->name,
+                    'redeemed_at' => $r->redeemed_at->setTimezone($tz)->format('M d, Y h:i A'),
+                ]),
+        ]]);
     }
 
     private function validated(Request $request): array

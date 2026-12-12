@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { Head, router } from '@inertiajs/vue3'
+import { Head, Link, router } from '@inertiajs/vue3'
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import QRCode from 'qrcode'
-import { Coffee, Gift, Mail, Phone, CalendarDays, LogOut, Stamp, Tag, PartyPopper, ChevronDown, CheckCircle2, QrCode } from 'lucide-vue-next'
+import { ArrowLeft, Coffee, Gift, Mail, Phone, CalendarDays, LogOut, Stamp, Tag, PartyPopper, ChevronDown, CheckCircle2, QrCode } from 'lucide-vue-next'
 import CustomerShell from '@/components/promo/CustomerShell.vue'
 
 interface Progress {
@@ -88,6 +88,9 @@ onBeforeUnmount(stopPolling)
     <Head title="My promo cards" />
 
     <CustomerShell wide>
+        <Link href="/" class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+            <ArrowLeft class="h-4 w-4" /> Back to menu
+        </Link>
         <!-- My details -->
         <div class="rounded-xl border bg-card shadow-sm p-4">
             <div class="flex items-start justify-between gap-3">

@@ -3,7 +3,7 @@ import { ref, reactive, onMounted, computed } from 'vue'
 import { Head } from '@inertiajs/vue3'
 import { toast } from 'vue-sonner'
 import api from '@/utils/api'
-import { Sparkles, Plus, Pencil, Trash2, X, Copy, Users, Stamp, Receipt, Link2, Gift } from 'lucide-vue-next'
+import { Sparkles, Plus, Pencil, Trash2, X, Copy, Users, Stamp, Receipt, Link2, Gift, ChevronRight, ChevronDown } from 'lucide-vue-next'
 
 defineOptions({
     layout: {
@@ -113,18 +113,90 @@ function toggleCategory(id: number) {
     else form.eligible_category_ids.splice(i, 1)
 }
 
-// ── Claims ──────────────────────────────────────────────────────────────────
-const claimsFor = ref<PromoEvent | null>(null)
+// ── Promo detail: customers & receipts ──────────────────────────────────────
+type CustomerStatus = 'reward_ready' | 'claimed' | 'in_progress'
+interface Progress {
+    total_stamps: number; stamps_required: number; rewards_unlocked: number
+    rewards_redeemed: number; rewards_available: number; current_card: number; next_card_stamps: number
+}
+interface PromoCustomer {
+    id: number; name: string; email: string; phone: string | null; receipts: number
+    status: CustomerStatus; progress: Progress; last_claimed_at: string | null; last_redeemed_at: string | null
+}
+interface CustomerDetail {
+    receipts: { order_id: number; stamps: number; claimed_at: string }[]
+    rewards: { card_number: number; reward: string | null; cashier: string | null; redeemed_at: string }[]
+}
+
+const detailFor = ref<PromoEvent | null>(null)
+const detailTab = ref<'customers' | 'receipts'>('customers')
+const customers = ref<PromoCustomer[]>([])
 const claims = ref<Claim[]>([])
-async function openClaims(e: PromoEvent) {
-    claimsFor.value = e
+const detailLoading = ref(false)
+const statusFilter = ref<'all' | CustomerStatus>('all')
+const search = ref('')
+const expanded = ref<number | null>(null)
+const customerDetail = ref<Record<number, CustomerDetail>>({})
+
+async function openDetail(e: PromoEvent) {
+    detailFor.value = e
+    detailTab.value = 'customers'
+    statusFilter.value = 'all'
+    search.value = ''
+    expanded.value = null
+    customerDetail.value = {}
+    customers.value = []
     claims.value = []
+    detailLoading.value = true
     try {
-        claims.value = (await api.get(`/api/v1/promo-events/${e.id}/claims`)).data.data
+        const [c, r] = await Promise.all([
+            api.get(`/api/v1/promo-events/${e.id}/customers`),
+            api.get(`/api/v1/promo-events/${e.id}/claims`),
+        ])
+        customers.value = c.data.data
+        claims.value = r.data.data
     } catch {
-        toast.error('Could not load claims.')
+        toast.error('Could not load this promo\'s customers.')
+    } finally {
+        detailLoading.value = false
     }
 }
+
+async function toggleCustomer(c: PromoCustomer) {
+    expanded.value = expanded.value === c.id ? null : c.id
+    if (expanded.value && !customerDetail.value[c.id] && detailFor.value) {
+        try {
+            customerDetail.value[c.id] = (await api.get(`/api/v1/promo-events/${detailFor.value.id}/customers/${c.id}`)).data.data
+        } catch {
+            toast.error('Could not load customer history.')
+        }
+    }
+}
+
+const statusCounts = computed(() => ({
+    all: customers.value.length,
+    reward_ready: customers.value.filter((c) => c.status === 'reward_ready').length,
+    claimed: customers.value.filter((c) => c.status === 'claimed').length,
+    in_progress: customers.value.filter((c) => c.status === 'in_progress').length,
+}))
+const filteredCustomers = computed(() => {
+    const q = search.value.trim().toLowerCase()
+    return customers.value.filter((c) =>
+        (statusFilter.value === 'all' || c.status === statusFilter.value) &&
+        (!q || c.name.toLowerCase().includes(q) || c.email.toLowerCase().includes(q) || (c.phone ?? '').includes(q)))
+})
+const customerStatusLabel: Record<CustomerStatus, string> = { reward_ready: 'Reward ready', claimed: 'Reward claimed', in_progress: 'In progress' }
+const customerStatusClass: Record<CustomerStatus, string> = {
+    reward_ready: 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-300',
+    claimed: 'bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300',
+    in_progress: 'bg-muted text-muted-foreground',
+}
+const filterChips: { key: 'all' | CustomerStatus; label: string }[] = [
+    { key: 'all', label: 'All' },
+    { key: 'reward_ready', label: 'Reward ready' },
+    { key: 'claimed', label: 'Claimed' },
+    { key: 'in_progress', label: 'In progress' },
+]
 
 async function copyLink() {
     try {
@@ -175,7 +247,13 @@ const hasEvents = computed(() => events.value.length > 0)
         </div>
 
         <div v-else class="grid gap-4 md:grid-cols-2">
-            <div v-for="e in events" :key="e.id" class="rounded-xl border bg-card shadow-sm overflow-hidden" :style="{ borderTop: `4px solid ${e.accent_color || '#c99258'}` }">
+            <div
+                v-for="e in events" :key="e.id"
+                role="button" tabindex="0" :aria-label="`View customers for ${e.name}`"
+                class="rounded-xl border bg-card shadow-sm overflow-hidden cursor-pointer transition hover:shadow-md hover:ring-2 hover:ring-primary/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                :style="{ borderTop: `4px solid ${e.accent_color || '#c99258'}` }"
+                @click="openDetail(e)" @keydown.enter.self="openDetail(e)" @keydown.space.self.prevent="openDetail(e)"
+            >
                 <div class="p-4 space-y-3">
                     <div class="flex items-start justify-between gap-2">
                         <div class="min-w-0">
@@ -199,9 +277,9 @@ const hasEvents = computed(() => events.value.length > 0)
                         <div class="rounded-lg bg-muted/60 py-2"><Gift class="mx-auto h-4 w-4 text-muted-foreground" /><p class="font-black">{{ e.redemptions_count }}</p><p class="text-[10px] uppercase text-muted-foreground">Rewards</p></div>
                     </div>
                     <div class="flex gap-2">
-                        <button type="button" class="flex-1 rounded-lg border px-3 py-1.5 text-sm font-semibold hover:bg-muted" @click="openClaims(e)">Claims</button>
-                        <button type="button" class="rounded-lg border px-3 py-1.5 hover:bg-muted" aria-label="Edit" @click="openEdit(e)"><Pencil class="h-4 w-4" /></button>
-                        <button type="button" class="rounded-lg border px-3 py-1.5 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30" aria-label="Delete" @click="remove(e)"><Trash2 class="h-4 w-4" /></button>
+                        <button type="button" class="flex-1 rounded-lg border px-3 py-1.5 text-sm font-semibold flex items-center justify-center gap-1.5 hover:bg-muted" @click.stop="openDetail(e)">View customers <ChevronRight class="h-4 w-4" /></button>
+                        <button type="button" class="rounded-lg border px-3 py-1.5 hover:bg-muted" aria-label="Edit" @click.stop="openEdit(e)"><Pencil class="h-4 w-4" /></button>
+                        <button type="button" class="rounded-lg border px-3 py-1.5 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30" aria-label="Delete" @click.stop="remove(e)"><Trash2 class="h-4 w-4" /></button>
                     </div>
                 </div>
             </div>
@@ -293,22 +371,115 @@ const hasEvents = computed(() => events.value.length > 0)
         </form>
     </div>
 
-    <!-- Claims modal -->
-    <div v-if="claimsFor" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4" @click.self="claimsFor = null">
-        <div class="w-full sm:max-w-lg max-h-[85vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-card p-5 space-y-3">
-            <div class="flex items-center justify-between">
-                <h2 class="text-lg font-black">Claims · {{ claimsFor.name }}</h2>
-                <button type="button" aria-label="Close" @click="claimsFor = null"><X class="h-5 w-5" /></button>
-            </div>
-            <p v-if="!claims.length" class="text-sm text-muted-foreground">No receipts claimed yet.</p>
-            <div v-else class="divide-y rounded-lg border text-sm">
-                <div v-for="c in claims" :key="c.id" class="flex items-center justify-between gap-3 px-3 py-2">
+    <!-- Promo detail: customers & receipts -->
+    <div v-if="detailFor" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4" @click.self="detailFor = null">
+        <div class="w-full sm:max-w-2xl h-[92vh] sm:h-auto sm:max-h-[88vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-card overflow-hidden">
+            <div class="p-5 pb-3 space-y-3 border-b" :style="{ borderTop: `4px solid ${detailFor.accent_color || '#c99258'}` }">
+                <div class="flex items-start justify-between gap-3">
                     <div class="min-w-0">
-                        <p class="font-semibold truncate">{{ c.customer?.name ?? '—' }}</p>
-                        <p class="text-xs text-muted-foreground truncate">{{ c.customer?.email }} · Order #{{ c.order_id }} · {{ c.claimed_at }}</p>
+                        <p class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{{ typeLabel[detailFor.type] }} · {{ statusLabel(detailFor.status) }}</p>
+                        <h2 class="text-lg font-black leading-tight">{{ detailFor.name }}</h2>
+                        <p v-if="detailFor.type === 'stamp_card'" class="text-xs text-muted-foreground">{{ detailFor.stamps_required }} stamps = {{ detailFor.reward_description || 'reward' }}</p>
                     </div>
-                    <span class="font-black shrink-0">+{{ c.stamps }}</span>
+                    <button type="button" aria-label="Close" @click="detailFor = null"><X class="h-5 w-5" /></button>
                 </div>
+                <div class="flex gap-1 rounded-lg bg-muted p-1 text-sm font-semibold">
+                    <button type="button" :class="['flex-1 rounded-md py-1.5', detailTab === 'customers' ? 'bg-card shadow-sm' : 'text-muted-foreground']" @click="detailTab = 'customers'">
+                        Customers ({{ customers.length }})
+                    </button>
+                    <button type="button" :class="['flex-1 rounded-md py-1.5', detailTab === 'receipts' ? 'bg-card shadow-sm' : 'text-muted-foreground']" @click="detailTab = 'receipts'">
+                        Receipts ({{ claims.length }})
+                    </button>
+                </div>
+                <template v-if="detailTab === 'customers'">
+                    <div class="flex gap-1.5 overflow-x-auto pb-0.5">
+                        <button
+                            v-for="f in filterChips" :key="f.key" type="button"
+                            :class="['shrink-0 rounded-full border px-3 py-1 text-xs font-semibold', statusFilter === f.key ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-muted']"
+                            @click="statusFilter = f.key"
+                        >{{ f.label }} · {{ statusCounts[f.key] }}</button>
+                    </div>
+                    <input v-model="search" type="search" placeholder="Search name, email or phone" :class="field" />
+                </template>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-5 pt-3">
+                <p v-if="detailLoading" class="text-sm text-muted-foreground">Loading…</p>
+
+                <!-- Customers -->
+                <template v-else-if="detailTab === 'customers'">
+                    <p v-if="!customers.length" class="text-sm text-muted-foreground">No customers on this promo yet.</p>
+                    <p v-else-if="!filteredCustomers.length" class="text-sm text-muted-foreground">No customers match.</p>
+                    <div v-else class="space-y-2">
+                        <div v-for="c in filteredCustomers" :key="c.id" class="rounded-lg border">
+                            <button type="button" class="w-full p-3 text-left" :aria-expanded="expanded === c.id" @click="toggleCustomer(c)">
+                                <div class="flex items-start justify-between gap-2">
+                                    <div class="min-w-0">
+                                        <p class="font-semibold truncate">{{ c.name }}</p>
+                                        <p class="text-xs text-muted-foreground truncate">{{ c.email }}<template v-if="c.phone"> · {{ c.phone }}</template></p>
+                                    </div>
+                                    <span :class="['shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold', customerStatusClass[c.status]]">
+                                        {{ customerStatusLabel[c.status] }}<template v-if="c.progress.rewards_available > 1"> ×{{ c.progress.rewards_available }}</template>
+                                    </span>
+                                </div>
+                                <!-- Card progress -->
+                                <div class="mt-2 flex items-center gap-2">
+                                    <div class="h-2 flex-1 rounded-full bg-muted overflow-hidden">
+                                        <div class="h-full rounded-full" :style="{ width: `${Math.min(100, (c.progress.current_card / c.progress.stamps_required) * 100)}%`, background: detailFor.accent_color || '#c99258' }" />
+                                    </div>
+                                    <span class="text-xs font-bold tabular-nums">{{ c.progress.current_card }}/{{ c.progress.stamps_required }}</span>
+                                </div>
+                                <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
+                                    <span>{{ c.progress.total_stamps }} stamps</span>
+                                    <span>{{ c.receipts }} receipt{{ c.receipts === 1 ? '' : 's' }}</span>
+                                    <span>{{ c.progress.rewards_redeemed }} reward{{ c.progress.rewards_redeemed === 1 ? '' : 's' }} claimed</span>
+                                    <span v-if="c.progress.rewards_available">{{ c.progress.rewards_available }} waiting</span>
+                                    <ChevronDown :class="['ml-auto h-4 w-4 transition', expanded === c.id && 'rotate-180']" />
+                                </div>
+                            </button>
+
+                            <div v-if="expanded === c.id" class="border-t p-3 space-y-3 text-sm bg-muted/30">
+                                <p v-if="!customerDetail[c.id]" class="text-xs text-muted-foreground">Loading…</p>
+                                <template v-else>
+                                    <div>
+                                        <p class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Rewards</p>
+                                        <p v-if="!customerDetail[c.id].rewards.length" class="text-xs text-muted-foreground">
+                                            {{ c.progress.rewards_available ? 'Reward ready — not claimed yet.' : 'No rewards yet.' }}
+                                        </p>
+                                        <div v-for="r in customerDetail[c.id].rewards" :key="r.card_number" class="flex items-start gap-2 py-1">
+                                            <Gift class="h-4 w-4 mt-0.5 shrink-0 text-green-600" />
+                                            <div class="min-w-0">
+                                                <p class="font-medium">Card {{ r.card_number }} reward claimed</p>
+                                                <p class="text-xs text-muted-foreground">by {{ r.cashier ?? '—' }} · {{ r.redeemed_at }}</p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <p class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Receipts</p>
+                                        <div v-for="r in customerDetail[c.id].receipts" :key="r.order_id" class="flex items-center justify-between gap-2 py-1">
+                                            <a :href="`/orders/${r.order_id}`" class="font-medium text-primary hover:underline" @click.stop>Order #{{ r.order_id }}</a>
+                                            <span class="text-xs text-muted-foreground">{{ r.claimed_at }} · <b class="text-foreground">+{{ r.stamps }}</b></span>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+
+                <!-- Receipts -->
+                <template v-else>
+                    <p v-if="!claims.length" class="text-sm text-muted-foreground">No receipts claimed yet.</p>
+                    <div v-else class="divide-y rounded-lg border text-sm">
+                        <div v-for="c in claims" :key="c.id" class="flex items-center justify-between gap-3 px-3 py-2">
+                            <div class="min-w-0">
+                                <a :href="`/orders/${c.order_id}`" class="font-semibold text-primary hover:underline">Order #{{ c.order_id }}</a>
+                                <p class="text-xs text-muted-foreground truncate">{{ c.customer?.name ?? '—' }} · {{ c.claimed_at }}</p>
+                            </div>
+                            <span class="font-black shrink-0">+{{ c.stamps }}</span>
+                        </div>
+                    </div>
+                </template>
             </div>
         </div>
     </div>

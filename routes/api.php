@@ -186,6 +186,8 @@ Route::prefix('v1')->group(function () {
             Route::put('/promo-events/{promoEvent}', [\App\Http\Controllers\Api\V1\PromoEventController::class, 'update']);
             Route::delete('/promo-events/{promoEvent}', [\App\Http\Controllers\Api\V1\PromoEventController::class, 'destroy']);
             Route::get('/promo-events/{promoEvent}/claims', [\App\Http\Controllers\Api\V1\PromoEventController::class, 'claims']);
+            Route::get('/promo-events/{promoEvent}/customers', [\App\Http\Controllers\Api\V1\PromoEventController::class, 'customers']);
+            Route::get('/promo-events/{promoEvent}/customers/{customer}', [\App\Http\Controllers\Api\V1\PromoEventController::class, 'customer']);
         });
 
         Route::get('/shareholders', [\App\Http\Controllers\Api\V1\ShareholderController::class, 'index']);

@@ -164,4 +164,45 @@ class PromoRedemptionTest extends TestCase
                 ->where('cards.0.progress.current_card', 3)
                 ->has('cards.0.redeem_url'));
     }
+
+    public function test_admin_sees_each_customers_card_status_and_history(): void
+    {
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+
+        $this->giveStamps(12);              // Ana: 1 reward ready
+        $url = $this->qrUrl();
+        $this->actingAs($this->cashier)->post($url); // ...then claimed
+
+        $bea = Customer::create(['name' => 'Bea', 'email' => 'bea@example.com', 'password' => 'secret-pass']);
+        $this->customer = $bea;
+        $this->giveStamps(4);               // Bea: in progress
+
+        $res = $this->actingAs($admin)->getJson("/api/v1/promo-events/{$this->event->id}/customers")->assertOk();
+        $rows = collect($res->json('data'))->keyBy('email');
+
+        $this->assertSame('claimed', $rows['ana@example.com']['status']);
+        $this->assertSame(1, $rows['ana@example.com']['progress']['rewards_redeemed']);
+        $this->assertSame(2, $rows['ana@example.com']['progress']['current_card']);
+        $this->assertSame('in_progress', $rows['bea@example.com']['status']);
+        $this->assertSame(4, $rows['bea@example.com']['progress']['total_stamps']);
+
+        $ana = Customer::where('email', 'ana@example.com')->first();
+        $this->actingAs($admin)->getJson("/api/v1/promo-events/{$this->event->id}/customers/{$ana->id}")
+            ->assertOk()
+            ->assertJsonPath('data.rewards.0.card_number', 1)
+            ->assertJsonPath('data.rewards.0.cashier', 'Cashier Jo')
+            ->assertJsonPath('data.receipts.0.stamps', 12);
+
+        // Cashiers can't browse the customer list
+        $this->actingAs($this->cashier)->getJson("/api/v1/promo-events/{$this->event->id}/customers")->assertForbidden();
+    }
+
+    public function test_homepage_knows_when_a_customer_is_logged_in(): void
+    {
+        $this->get('/')->assertInertia(fn ($page) => $page->where('customerAuth', null));
+
+        $this->post(route('customer.login.store'), ['email' => 'ana@example.com', 'password' => 'secret-pass']);
+        $this->get('/')->assertInertia(fn ($page) => $page->where('customerAuth.name', 'Ana'));
+    }
 }
