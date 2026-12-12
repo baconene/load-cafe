@@ -133,7 +133,8 @@ class PromoRedemptionTest extends TestCase
         $url   = $this->qrUrl();
         $fake  = str_replace("/{$this->customer->id}?", "/{$other->id}?", $url);
 
-        $this->actingAs($this->cashier)->get($fake)->assertForbidden();
+        $this->actingAs($this->cashier)->get($fake)
+            ->assertOk()->assertInertia(fn ($page) => $page->where('invalid', true));
         $this->actingAs($this->cashier)->post($fake)->assertForbidden();
         $this->assertSame(0, PromoRedemption::count());
     }
@@ -204,5 +205,61 @@ class PromoRedemptionTest extends TestCase
 
         $this->post(route('customer.login.store'), ['email' => 'ana@example.com', 'password' => 'secret-pass']);
         $this->get('/')->assertInertia(fn ($page) => $page->where('customerAuth.name', 'Ana'));
+    }
+
+    public function test_in_app_scanner_looks_up_and_approves(): void
+    {
+        $this->giveStamps(10);
+        $link = $this->qrUrl();
+        $code = \App\Support\PromoRedeemCode::make($this->event->id, $this->customer->id);
+
+        $this->actingAs($this->cashier)->get('/promos/scan')->assertOk()
+            ->assertInertia(fn ($page) => $page->component('PromoScanPage'));
+
+        // The scanner may read the full link, or the cashier may type the code (any case/spaces)
+        foreach (['https://load-cafe.example'.$link, $code, strtolower(str_replace('-', ' - ', $code))] as $input) {
+            $this->actingAs($this->cashier)->postJson('/promos/redeem/lookup', ['code' => $input])
+                ->assertOk()
+                ->assertJsonPath('data.customer.name', 'Ana')
+                ->assertJsonPath('data.progress.rewards_available', 1);
+        }
+
+        $this->actingAs($this->cashier)->postJson('/promos/redeem/approve', ['code' => $code])
+            ->assertOk()->assertJsonPath('ok', true)->assertJsonPath('data.progress.rewards_available', 0);
+        $this->assertSame($this->cashier->id, PromoRedemption::sole()->redeemed_by);
+
+        // Second approval is refused
+        $this->actingAs($this->cashier)->postJson('/promos/redeem/approve', ['code' => $code])
+            ->assertStatus(409)->assertJsonPath('ok', false);
+        $this->assertSame(1, PromoRedemption::count());
+    }
+
+    public function test_scanner_rejects_bad_codes_and_non_cashiers(): void
+    {
+        $this->giveStamps(10);
+        $code = \App\Support\PromoRedeemCode::make($this->event->id, $this->customer->id);
+        $other = Customer::create(['name' => 'Bea', 'email' => 'bea@example.com', 'password' => 'secret-pass']);
+        $forged = "{$this->event->id}-{$other->id}-".substr($code, -8);
+
+        foreach (['hello', $forged, 'https://evil.example/promos/redeem/1/1?code='.$code] as $bad) {
+            $this->actingAs($this->cashier)->postJson('/promos/redeem/lookup', ['code' => $bad])->assertStatus(422);
+        }
+
+        $kitchen = User::factory()->create();
+        $kitchen->assignRole('kitchen');
+        $this->actingAs($kitchen)->postJson('/promos/redeem/approve', ['code' => $code])->assertForbidden();
+        $this->assertSame(0, PromoRedemption::count());
+    }
+
+    public function test_older_signed_qr_links_still_work(): void
+    {
+        $this->giveStamps(10);
+        $old = \Illuminate\Support\Facades\URL::signedRoute(
+            'promos.redeem.show', ['promoEvent' => $this->event->id, 'customer' => $this->customer->id], absolute: false,
+        );
+
+        $this->actingAs($this->cashier)->get($old)->assertOk()
+            ->assertInertia(fn ($page) => $page->where('invalid', false)->where('progress.rewards_available', 1));
+        $this->actingAs($this->cashier)->postJson('/promos/redeem/lookup', ['code' => url($old)])->assertOk();
     }
 }

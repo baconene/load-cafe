@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted, computed } from 'vue'
-import { Head } from '@inertiajs/vue3'
+import { Head, Link } from '@inertiajs/vue3'
 import { toast } from 'vue-sonner'
 import api from '@/utils/api'
-import { Sparkles, Plus, Pencil, Trash2, X, Copy, Users, Stamp, Receipt, Link2, Gift, ChevronRight, ChevronDown } from 'lucide-vue-next'
+import { Sparkles, Plus, Pencil, Trash2, X, Copy, Users, Stamp, Receipt, Link2, Gift, ChevronRight, ChevronDown, ScanLine } from 'lucide-vue-next'
 
 defineOptions({
     layout: {
@@ -223,9 +223,14 @@ const hasEvents = computed(() => events.value.length > 0)
                 <h1 class="text-2xl font-black flex items-center gap-2"><Sparkles class="h-6 w-6 text-primary" /> Promos &amp; Events</h1>
                 <p class="text-sm text-muted-foreground">Guests scan their receipt QR and log in to collect stamps (1 item = 1 stamp; each receipt once). When a card is full, scan the QR on the customer's card to give the reward.</p>
             </div>
-            <button type="button" class="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground flex items-center gap-1.5 hover:opacity-90" @click="openCreate">
-                <Plus class="h-4 w-4" /> New promo
-            </button>
+            <div class="flex gap-2">
+                <Link href="/promos/scan" class="rounded-lg border px-4 py-2 text-sm font-bold flex items-center gap-1.5 hover:bg-muted">
+                    <ScanLine class="h-4 w-4" /> Scan reward
+                </Link>
+                <button type="button" class="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground flex items-center gap-1.5 hover:opacity-90" @click="openCreate">
+                    <Plus class="h-4 w-4" /> New promo
+                </button>
+            </div>
         </div>
 
         <!-- Customer registration link -->

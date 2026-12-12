@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { Head, useForm } from '@inertiajs/vue3'
+import { Head, Link, useForm } from '@inertiajs/vue3'
 import { promoAccent } from '@/lib/promoColor'
-import { Gift, User, Mail, Phone, CheckCircle2, AlertCircle, Stamp, History } from 'lucide-vue-next'
+import { ScanLine, Gift, User, Mail, Phone, CheckCircle2, AlertCircle, Stamp, History } from 'lucide-vue-next'
 
 defineOptions({
     layout: {
         breadcrumbs: [
             { title: 'Dashboard', href: '/dashboard' },
-            { title: 'Claim reward', href: '#' },
+            { title: 'Scan reward', href: '/promos/scan' },
         ],
     },
 })
@@ -19,19 +19,20 @@ interface Progress {
 }
 
 const props = defineProps<{
-    event: { id: number; name: string; reward_description: string | null; accent_color: string | null; status: string; is_stamp_card: boolean }
-    customer: { name: string; email: string; phone: string | null }
-    progress: Progress
-    redemptions: { card_number: number; cashier: string | null; redeemed_at: string }[]
-    redeemUrl: string
-    result: { ok: boolean; message: string } | null
+    invalid?: boolean
+    event?: { id: number; name: string; reward_description: string | null; accent_color: string | null; status: string; is_stamp_card: boolean }
+    customer?: { name: string; email: string; phone: string | null }
+    progress?: Progress
+    redemptions?: { card_number: number; cashier: string | null; redeemed_at: string }[]
+    redeemUrl?: string
+    result?: { ok: boolean; message: string } | null
 }>()
 
 const form = useForm({})
-const accent = promoAccent(props.event.accent_color)
+const accent = promoAccent(props.event?.accent_color)
 
 function markClaimed() {
-    form.post(props.redeemUrl, { preserveScroll: true })
+    if (props.redeemUrl) form.post(props.redeemUrl, { preserveScroll: true })
 }
 </script>
 
@@ -39,7 +40,18 @@ function markClaimed() {
     <Head title="Claim reward" />
 
     <div class="p-4 md:p-6 flex justify-center">
-        <div class="w-full max-w-md space-y-4">
+        <div v-if="invalid || !event || !customer || !progress" class="w-full max-w-md rounded-xl border bg-card p-6 text-center shadow-sm space-y-3">
+            <AlertCircle class="mx-auto h-10 w-10 text-amber-500" />
+            <p class="text-lg font-black">This reward QR isn't valid</p>
+            <p class="text-sm text-muted-foreground">It may be cut off or from an old card. Ask the customer to open their stamp card again, then scan it with the in-app scanner.</p>
+            <Link href="/promos/scan" class="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground hover:opacity-90">
+                <ScanLine class="h-4 w-4" /> Open scanner
+            </Link>
+        </div>
+        <div v-else class="w-full max-w-md space-y-4">
+            <Link href="/promos/scan" class="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline">
+                <ScanLine class="h-4 w-4" /> Scan another
+            </Link>
             <!-- Result banner -->
             <div
                 v-if="result"
@@ -80,8 +92,8 @@ function markClaimed() {
                             <p class="font-black text-lg">{{ progress.rewards_redeemed }}</p>
                             <p class="text-[10px] uppercase text-muted-foreground">Claimed</p>
                         </div>
-                        <div class="rounded-lg py-2" :class="progress.rewards_available ? 'bg-green-100 dark:bg-green-950/40' : 'bg-muted/60'">
-                            <Gift class="mx-auto h-4 w-4" :class="progress.rewards_available ? 'text-green-700 dark:text-green-400' : 'text-muted-foreground'" />
+                        <div class="rounded-lg py-2" :class="progress.rewards_available ? 'bg-green-500/15 ring-1 ring-green-500/40 text-green-600 dark:text-green-400' : 'bg-muted/60'">
+                            <Gift class="mx-auto h-4 w-4" :class="progress.rewards_available ? 'text-current' : 'text-muted-foreground'" />
                             <p class="font-black text-lg">{{ progress.rewards_available }}</p>
                             <p class="text-[10px] uppercase text-muted-foreground">Available</p>
                         </div>
@@ -112,10 +124,10 @@ function markClaimed() {
                     <p v-else class="text-sm text-muted-foreground">This promo has no stamp-card reward.</p>
 
                     <!-- History -->
-                    <div v-if="redemptions.length" class="space-y-1.5">
+                    <div v-if="redemptions?.length" class="space-y-1.5">
                         <p class="text-xs font-bold uppercase tracking-wider text-muted-foreground">Previous rewards</p>
                         <div class="divide-y rounded-lg border text-sm">
-                            <div v-for="r in redemptions" :key="r.card_number" class="flex justify-between gap-3 px-3 py-2">
+                            <div v-for="r in redemptions ?? []" :key="r.card_number" class="flex justify-between gap-3 px-3 py-2">
                                 <span>Card {{ r.card_number }} <span class="text-xs text-muted-foreground">· {{ r.cashier ?? '—' }}</span></span>
                                 <span class="text-xs text-muted-foreground shrink-0">{{ r.redeemed_at }}</span>
                             </div>

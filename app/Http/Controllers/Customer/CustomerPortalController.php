@@ -7,7 +7,7 @@ use App\Models\Order;
 use App\Models\PromoEvent;
 use App\Models\PromoRedemption;
 use App\Models\PromoStamp;
-use Illuminate\Support\Facades\URL;
+use App\Support\PromoRedeemCode;
 use App\Services\PromoStampService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -65,6 +65,7 @@ class CustomerPortalController extends Controller
                 'history'            => [],
                 'redemptions'        => [],
                 'redeem_url'         => null,
+                'redeem_code'        => null,
             ];
 
             if ($e->isStampCard()) {
@@ -73,13 +74,10 @@ class CustomerPortalController extends Controller
                     (int) ($stampTotals[$e->id] ?? 0),
                     (int) ($redeemedTotals[$e->id] ?? 0),
                 );
-                // QR the cashier scans to mark a reward claimed. Signed (relative, so it
-                // survives proxies/https offloading) — the customer id can't be tampered with.
-                $card['redeem_url'] = url(URL::signedRoute(
-                    'promos.redeem.show',
-                    ['promoEvent' => $e->id, 'customer' => $customer->id],
-                    absolute: false,
-                ));
+                // QR the cashier scans: a short tamper-proof code inside a link
+                // (the in-app scanner reads the code; a phone camera opens the link).
+                $card['redeem_url']  = PromoRedeemCode::url($e->id, $customer->id);
+                $card['redeem_code'] = PromoRedeemCode::make($e->id, $customer->id);
                 $card['redemptions'] = PromoRedemption::where('promo_event_id', $e->id)
                     ->where('customer_id', $customer->id)
                     ->latest('redeemed_at')

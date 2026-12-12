@@ -23,6 +23,7 @@ interface Card {
     history: { order_id: number; stamps: number; claimed_at: string }[]
     redemptions: { card_number: number; reward: string | null; redeemed_at: string }[]
     redeem_url: string | null
+    redeem_code: string | null
 }
 
 const props = defineProps<{
@@ -295,7 +296,10 @@ const confetti = Array.from({ length: 26 }, (_, i) => ({
                                 <span v-else class="grid h-full w-full place-items-center text-[#19120f]/40"><Coffee class="h-10 w-10 animate-pulse" /></span>
                                 <span class="lc-qr-hint"><Maximize2 class="h-3 w-3" /> Tap to enlarge</span>
                             </button>
-                            <p v-if="c.progress.next_card_stamps > 0" class="mt-4 text-xs text-[#b4a392]">
+                            <p v-if="c.redeem_code" class="mt-5 text-[10px] font-bold uppercase tracking-[0.2em] text-[#8b7766]">
+                                Code <span class="ml-1 rounded-md bg-[#fff9ed]/10 px-2 py-0.5 font-mono text-xs tracking-[0.12em] text-[#fff9ed]">{{ c.redeem_code }}</span>
+                            </p>
+                            <p v-if="c.progress.next_card_stamps > 0" class="mt-3 text-xs text-[#b4a392]">
                                 +{{ c.progress.next_card_stamps }} stamp{{ c.progress.next_card_stamps > 1 ? 's' : '' }} already waiting on your next card
                             </p>
                         </div>
@@ -368,6 +372,7 @@ const confetti = Array.from({ length: 26 }, (_, i) => ({
                     <img v-if="qr[bigQr.id]" :src="qr[bigQr.id]" alt="Reward QR code for the cashier" class="mx-auto mt-2 w-full" />
                     <p class="lc-serif mt-2 text-2xl">{{ bigQr.reward_description || 'Your reward' }}</p>
                     <p class="mt-1 text-xs text-[#7a5f4a]">{{ bigQr.name }} · {{ customer.name }}</p>
+                    <p v-if="bigQr.redeem_code" class="mt-3 inline-block rounded-lg bg-[#f6ecdf] px-3 py-1.5 font-mono text-base font-bold tracking-[0.14em]">{{ bigQr.redeem_code }}</p>
                     <p class="mt-3 text-[11px] text-[#9b8574]">Tip: turn up your screen brightness if it doesn't scan.</p>
                 </div>
             </div>

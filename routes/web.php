@@ -157,13 +157,19 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('parcels.show');
 
     // Stall Mapping
-    // Cashier scans the customer's stamp-card QR (signed link) to give the reward
-    Route::middleware(['role:cashier|admin', 'signed:relative'])->group(function () {
+    // Reward QR: cashier/admin approves a completed stamp card.
+    //  - /promos/scan: in-app camera scanner (+ type the code)
+    //  - /promos/redeem/{event}/{customer}?code=…: link opened by a phone camera
+    Route::middleware('role:cashier|admin')->group(function () {
+        Route::get('promos/scan', [\App\Http\Controllers\PromoRedeemController::class, 'scanner'])->name('promos.scan');
+        Route::post('promos/redeem/lookup', [\App\Http\Controllers\PromoRedeemController::class, 'lookup'])
+            ->middleware('throttle:60,1')->name('promos.redeem.lookup');
+        Route::post('promos/redeem/approve', [\App\Http\Controllers\PromoRedeemController::class, 'approve'])
+            ->middleware('throttle:30,1')->name('promos.redeem.approve');
         Route::get('promos/redeem/{promoEvent}/{customer}', [\App\Http\Controllers\PromoRedeemController::class, 'show'])
-            ->name('promos.redeem.show');
+            ->whereNumber(['promoEvent', 'customer'])->name('promos.redeem.show');
         Route::post('promos/redeem/{promoEvent}/{customer}', [\App\Http\Controllers\PromoRedeemController::class, 'store'])
-            ->middleware('throttle:30,1')
-            ->name('promos.redeem.store');
+            ->whereNumber(['promoEvent', 'customer'])->middleware('throttle:30,1')->name('promos.redeem.store');
     });
 
     Route::get('promos', [\App\Http\Controllers\PromoEventPageController::class, 'index'])
