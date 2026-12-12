@@ -35,6 +35,7 @@ class PublicPromoController extends Controller
                 'description'        => $event->description,
                 'terms'              => $event->terms,
                 'accent_color'       => $event->accent_color,
+                'stamp_icon_url'     => $event->stampIconUrl(),
                 'status'             => $event->status(),
                 'starts_at'          => $event->starts_at->setTimezone($tz)->format('M d, Y'),
                 'ends_at'            => $event->ends_at->setTimezone($tz)->format('M d, Y'),

@@ -18,7 +18,7 @@ interface Progress {
 interface Card {
     id: number; slug: string; name: string; type: 'stamp_card' | 'discount' | 'event'
     description: string | null; terms: string | null; reward_description: string | null
-    accent_color: string | null; status: string
+    accent_color: string | null; stamp_icon_url?: string | null; status: string
     starts_at: string; ends_at: string; claim_deadline: string
     progress: Progress | null
     history: { order_id: number; stamps: number; claimed_at: string }[]
@@ -321,6 +321,7 @@ const confetti = Array.from({ length: 26 }, (_, i) => ({
                         >
                             <template v-if="n <= c.progress.current_card">
                                 <Gift v-if="n === c.progress.stamps_required" class="h-[42%] w-[42%]" />
+                                <img v-else-if="c.stamp_icon_url" :src="c.stamp_icon_url" alt="" class="lc-stamp-img" loading="lazy" />
                                 <Coffee v-else class="h-[42%] w-[42%]" />
                             </template>
                             <Gift v-else-if="n === c.progress.stamps_required" class="h-[38%] w-[38%]" />
@@ -529,6 +530,7 @@ const confetti = Array.from({ length: 26 }, (_, i) => ({
     box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.28), inset 0 -3px 6px rgba(0, 0, 0, 0.18), 0 6px 12px -4px var(--acc-glow);
     transform: rotate(var(--tilt, 0deg));
 }
+.lc-stamp-img { width: 62%; height: 62%; object-fit: contain; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25)); pointer-events: none; }
 .lc-slot-filled:hover { transform: rotate(0deg) scale(1.06); }
 .lc-slot-next { border-color: var(--acc); color: var(--acc); animation: lc-breathe 1.8s ease-in-out infinite; }
 .lc-pop { animation: lc-stamp 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) both; }

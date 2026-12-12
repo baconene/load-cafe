@@ -10,7 +10,7 @@ import { promoAccent, onAccent, alpha } from '@/lib/promoColor'
 
 interface Promo {
     name: string; slug: string; type: 'stamp_card' | 'discount' | 'event'
-    description: string | null; terms: string | null; accent_color: string | null; status: string
+    description: string | null; terms: string | null; accent_color: string | null; stamp_icon_url?: string | null; status: string
     starts_at: string; ends_at: string; starts_at_iso: string; ends_at_iso: string; claim_deadline: string
     stamps_required: number | null; reward_description: string | null; max_stamps_per_order: number | null
     categories: string[]; reward_products: string[]; reward_cash: number | null; coverage: string
@@ -190,7 +190,7 @@ async function share() {
                                     <p class="pp-phone-title">This receipt earns 3 stamps</p>
                                     <div class="pp-phone-btn pp-tap">Claim 3 stamps</div>
                                     <div class="mt-3 flex justify-center gap-1.5">
-                                        <span v-for="n in 3" :key="n" class="pp-mini" :style="{ animationDelay: `${600 + n * 180}ms` }"><Coffee class="h-3 w-3" /></span>
+                                        <span v-for="n in 3" :key="n" class="pp-mini" :style="{ animationDelay: `${600 + n * 180}ms` }"><img v-if="promo.stamp_icon_url" :src="promo.stamp_icon_url" alt="" class="pp-stamp-img" /><Coffee v-else class="h-3 w-3" /></span>
                                     </div>
                                     <p class="mt-2 text-center text-[11px] font-bold text-[#2f7a4a]">+3 stamps added!</p>
                                 </div>
@@ -198,7 +198,7 @@ async function share() {
                                 <div v-else-if="isStamp && step === 4" class="pp-card">
                                     <div class="grid grid-cols-5 gap-1.5">
                                         <span v-for="n in need" :key="n" :class="['pp-slot', n <= demoFilled && 'is-on']" :style="{ animationDelay: `${n * 90}ms` }">
-                                            <Gift v-if="n === need" class="h-3 w-3" /><Coffee v-else-if="n <= demoFilled" class="h-3 w-3" />
+                                            <Gift v-if="n === need" class="h-3 w-3" /><template v-else-if="n <= demoFilled"><img v-if="promo.stamp_icon_url" :src="promo.stamp_icon_url" alt="" class="pp-stamp-img" /><Coffee v-else class="h-3 w-3" /></template>
                                         </span>
                                     </div>
                                     <p class="mt-2 text-center text-[11px] font-black text-[#2c2019]">{{ need }} / {{ need }} · Card complete!</p>
@@ -416,4 +416,5 @@ async function share() {
 .pp-copy-leave-to { opacity: 0; transform: translateY(-6px); }
 .pp-pop-enter-active { transition: opacity 0.3s, transform 0.35s cubic-bezier(0.3, 1.6, 0.5, 1); }
 .pp-pop-enter-from { opacity: 0; transform: scale(0.92); }
+.pp-stamp-img { width: 70%; height: 70%; object-fit: contain; }
 </style>

@@ -59,6 +59,7 @@ class CustomerPortalController extends Controller
                 'terms'              => $e->terms,
                 'reward_description' => $e->reward_description,
                 'accent_color'       => $e->accent_color,
+                'stamp_icon_url'     => $e->stampIconUrl(),
                 'status'             => $e->status(),
                 'starts_at'          => $e->starts_at->setTimezone($tz)->format('M d, Y'),
                 'ends_at'            => $e->ends_at->setTimezone($tz)->format('M d, Y'),

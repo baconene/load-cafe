@@ -19,7 +19,7 @@ class PromoEvent extends Model
         'starts_at', 'ends_at', 'claim_grace_days',
         'stamps_required', 'reward_description', 'eligible_category_ids', 'max_stamps_per_order',
         'reward_product_ids', 'reward_cash_amount', 'reward_discount_percent', 'reward_discount_cap',
-        'accent_color', 'is_active',
+        'accent_color', 'stamp_icon_path', 'is_active',
     ];
 
     protected $casts = [
@@ -113,5 +113,11 @@ class PromoEvent extends Model
         if ($now->lte($this->claimDeadline())) return 'claim_window';
 
         return 'ended';
+    }
+
+    /** Public URL of the uploaded stamp image, or null for the default cup. */
+    public function stampIconUrl(): ?string
+    {
+        return $this->stamp_icon_path ? '/storage/'.$this->stamp_icon_path : null;
     }
 }

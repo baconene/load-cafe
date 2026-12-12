@@ -10,6 +10,7 @@ import {
     Sparkles, Plus, Pencil, Trash2, X, Copy, Users, Stamp, Receipt, Gift, ChevronRight, ChevronDown,
     ScanLine, RefreshCw, Search, CalendarClock, Tag, PartyPopper, Coffee, Check, Link2,
     QrCode, Download, ExternalLink, Share2,
+    ImagePlus,
 } from 'lucide-vue-next'
 
 defineOptions({
@@ -30,7 +31,7 @@ interface PromoEvent {
     eligible_category_ids: number[]; max_stamps_per_order: number | null
     reward_product_ids: number[]; reward_cash_amount: number | null
     reward_discount_percent: number; reward_discount_cap: number | null
-    accent_color: string | null; is_active: boolean; status: string
+    accent_color: string | null; stamp_icon_url?: string | null; is_active: boolean; status: string
     claims_count: number; stamps_count: number; customers_count?: number; redemptions_count: number
 }
 interface Claim { id: number; order_id: number; stamps: number; customer: { name: string; email: string } | null; claimed_at: string }
@@ -125,12 +126,51 @@ const blank = () => ({
     accent_color: '#cf9a65', is_active: true,
 })
 const form = reactive(blank())
+
+// ── Stamp icon: chosen file is uploaded right after the promo saves ──
+const iconCurrent = ref<string | null>(null)   // saved URL
+const iconFile = ref<File | null>(null)          // picked, not uploaded yet
+const iconPreview = ref<string | null>(null)     // object URL of iconFile
+const iconRemove = ref(false)
+const iconInput = ref<HTMLInputElement | null>(null)
+const shownIcon = computed(() => iconPreview.value ?? (iconRemove.value ? null : iconCurrent.value))
+function resetIcon(url: string | null = null) {
+    if (iconPreview.value) URL.revokeObjectURL(iconPreview.value)
+    iconCurrent.value = url; iconFile.value = null; iconPreview.value = null; iconRemove.value = false
+    if (iconInput.value) iconInput.value.value = ''
+}
+function pickIcon(ev: Event) {
+    const f = (ev.target as HTMLInputElement).files?.[0]
+    if (!f) return
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(f.type)) { toast.error('Use a PNG, JPG or WebP image.'); return }
+    if (f.size > 1024 * 1024) { toast.error('Image must be 1 MB or smaller.'); return }
+    if (iconPreview.value) URL.revokeObjectURL(iconPreview.value)
+    iconFile.value = f
+    iconPreview.value = URL.createObjectURL(f)
+    iconRemove.value = false
+}
+function clearIcon() {
+    if (iconPreview.value) URL.revokeObjectURL(iconPreview.value)
+    iconFile.value = null; iconPreview.value = null
+    iconRemove.value = !!iconCurrent.value
+    if (iconInput.value) iconInput.value.value = ''
+}
+async function syncIcon(id: number) {
+    if (iconFile.value) {
+        const fd = new FormData()
+        fd.append('icon', iconFile.value)
+        await api.post(`/api/v1/promo-events/${id}/stamp-icon`, fd, { headers: { 'Content-Type': 'multipart/form-data' } })
+    } else if (iconRemove.value) {
+        await api.delete(`/api/v1/promo-events/${id}/stamp-icon`)
+    }
+}
 const showForm = ref(false)
 const saving = ref(false)
 const errors = ref<Record<string, string[]>>({})
 
 function openCreate() {
     Object.assign(form, blank())
+    resetIcon()
     errors.value = {}
     showForm.value = true
 }
@@ -142,6 +182,7 @@ function openEdit(e: PromoEvent) {
         description: e.description ?? '', terms: e.terms ?? '', reward_description: e.reward_description ?? '',
         accent_color: e.accent_color ?? '#cf9a65',
     })
+    resetIcon(e.stamp_icon_url ?? null)
     errors.value = {}
     showForm.value = true
 }
@@ -150,8 +191,15 @@ async function save() {
     errors.value = {}
     const payload = { ...form, stamps_required: form.type === 'stamp_card' ? form.stamps_required : null }
     try {
-        if (form.id) await api.put(`/api/v1/promo-events/${form.id}`, payload)
-        else await api.post('/api/v1/promo-events', payload)
+        const res = form.id
+            ? await api.put(`/api/v1/promo-events/${form.id}`, payload)
+            : await api.post('/api/v1/promo-events', payload)
+        try {
+            await syncIcon(res.data.data.id)
+        } catch (e: any) {
+            const msg = e.response?.data?.errors?.icon?.[0] ?? e.response?.data?.message ?? 'upload failed'
+            toast.error(`Promo saved, but the stamp icon wasn't: ${msg}`)
+        }
         toast.success(form.id ? 'Promo updated.' : 'Promo created.')
         showForm.value = false
         await load(true)
@@ -514,7 +562,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                             </div>
                             <div v-if="form.type === 'stamp_card'" class="pa-preview-body">
                                 <span v-for="n in Math.min(form.stamps_required ?? 10, 12)" :key="n" :class="['pa-dot', n <= previewFilled && 'is-on']">
-                                    <Coffee v-if="n <= previewFilled" class="h-2.5 w-2.5" />
+                                    <template v-if="n <= previewFilled">
+                                        <img v-if="shownIcon" :src="shownIcon" alt="" class="pa-dot-img" />
+                                        <Coffee v-else class="h-2.5 w-2.5" />
+                                    </template>
                                 </span>
                                 <p class="w-full text-[10px] text-[#7a5f4a]">{{ form.stamps_required || 10 }} stamps = {{ form.reward_description || 'reward' }}</p>
                             </div>
@@ -619,6 +670,26 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                         <div class="pa-field">
                             <label>Terms</label>
                             <textarea v-model="form.terms" rows="3" />
+                        </div>
+
+                        <div v-if="form.type === 'stamp_card'" class="pa-field">
+                            <label>Stamp icon</label>
+                            <div class="pa-icon-pick" :style="{ '--acc': previewAccent, '--acc-ink': onAccent(previewAccent) }">
+                                <button type="button" class="pa-icon-stamp" :aria-label="shownIcon ? 'Change stamp icon' : 'Upload stamp icon'" @click="iconInput?.click()">
+                                    <img v-if="shownIcon" :src="shownIcon" alt="" />
+                                    <Coffee v-else class="h-7 w-7" />
+                                </button>
+                                <div class="min-w-0 flex-1">
+                                    <p class="text-xs text-[#24231e]"><b>{{ shownIcon ? (iconFile ? iconFile.name : 'Custom icon') : 'Default cup' }}</b></p>
+                                    <p class="text-[11px] text-[#777268]">Shown in each filled stamp. Square PNG with a transparent background works best · max 1 MB.</p>
+                                    <div class="mt-1.5 flex gap-1.5">
+                                        <button type="button" class="pa-chip" @click="iconInput?.click()"><ImagePlus class="h-3.5 w-3.5" /> {{ shownIcon ? 'Change' : 'Upload' }}</button>
+                                        <button v-if="shownIcon" type="button" class="pa-chip" @click="clearIcon"><Trash2 class="h-3.5 w-3.5" /> Use default</button>
+                                    </div>
+                                </div>
+                                <input ref="iconInput" type="file" accept="image/png,image/jpeg,image/webp" class="sr-only" @change="pickIcon" />
+                            </div>
+                            <p v-if="iconFile || iconRemove" class="text-[11px] font-semibold text-[#ad3b19]">Saved when you press {{ form.id ? 'Save changes' : 'Create promo' }}.</p>
                         </div>
 
                         <div class="pa-field">
@@ -1072,6 +1143,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .pa-preview-band { padding: 14px 16px; color: var(--acc-ink); background: radial-gradient(120% 140% at 100% 0%, rgba(255, 255, 255, 0.28), transparent 55%), linear-gradient(135deg, var(--acc), color-mix(in srgb, var(--acc) 70%, #19120f)); }
 .pa-preview-body { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px 14px; background: #fbf4ea; }
 .pa-dot { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 9999px; border: 2px dashed #d9c6b0; color: var(--acc-ink); }
+.pa-dot-img { width: 70%; height: 70%; object-fit: contain; }
+.pa-icon-pick { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 12px; background: #fffcf6; border: 1px solid #e3dccf; }
+.pa-icon-stamp {
+    flex-shrink: 0; width: 64px; height: 64px; border-radius: 9999px; display: grid; place-items: center;
+    color: var(--acc-ink); border: 0; cursor: pointer; transform: rotate(-6deg); transition: transform .2s;
+    background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--acc) 75%, #fff), var(--acc) 55%, color-mix(in srgb, var(--acc) 75%, #19120f));
+    box-shadow: inset 0 0 0 3px rgba(255,255,255,.28), inset 0 -3px 6px rgba(0,0,0,.18), 0 6px 12px -4px rgba(0,0,0,.35);
+}
+.pa-icon-stamp:hover { transform: rotate(0) scale(1.06); }
+.pa-icon-stamp img { width: 64%; height: 64%; object-fit: contain; }
 .pa-dot.is-on { border: 0; background: var(--acc); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.3); }
 .pa-preview-tag { position: absolute; right: 10px; top: 10px; font-size: 9px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; padding: 3px 7px; border-radius: 10px; background: rgba(255, 255, 255, 0.25); color: var(--acc-ink); }
 

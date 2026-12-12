@@ -214,6 +214,37 @@ class PromoEventController extends Controller
         return $slug;
     }
 
+    /**
+     * Upload the stamp image shown in each filled stamp on customer cards.
+     * POST (multipart) — PHP can't read files from a PUT body.
+     */
+    public function uploadStampIcon(Request $request, PromoEvent $promoEvent): JsonResponse
+    {
+        $request->validate([
+            // No SVG: it can carry scripts. Small square PNGs with transparency look best.
+            'icon' => ['required', 'file', 'mimes:png,jpg,jpeg,webp', 'max:1024', 'dimensions:min_width=32,min_height=32,max_width=2000,max_height=2000'],
+        ]);
+
+        $old = $promoEvent->stamp_icon_path;
+        $promoEvent->update(['stamp_icon_path' => $request->file('icon')->store('promo-stamps', 'public')]);
+        if ($old) {
+            \Illuminate\Support\Facades\Storage::disk('public')->delete($old);
+        }
+
+        return response()->json(['data' => $this->present($promoEvent->loadCount(['claims', 'stamps', 'redemptions']))]);
+    }
+
+    /** Back to the default cup icon. */
+    public function removeStampIcon(PromoEvent $promoEvent): JsonResponse
+    {
+        if ($promoEvent->stamp_icon_path) {
+            \Illuminate\Support\Facades\Storage::disk('public')->delete($promoEvent->stamp_icon_path);
+            $promoEvent->update(['stamp_icon_path' => null]);
+        }
+
+        return response()->json(['data' => $this->present($promoEvent->loadCount(['claims', 'stamps', 'redemptions']))]);
+    }
+
     private function present(PromoEvent $e): array
     {
         return [
@@ -236,6 +267,7 @@ class PromoEventController extends Controller
             'reward_discount_percent' => (int) ($e->reward_discount_percent ?? 100),
             'reward_discount_cap'   => $e->reward_discount_cap !== null ? (float) $e->reward_discount_cap : null,
             'accent_color'          => $e->accent_color,
+            'stamp_icon_url'        => $e->stampIconUrl(),
             'is_active'             => $e->is_active,
             'status'                => $e->status(),
             'claims_count'          => $e->claims_count ?? 0,

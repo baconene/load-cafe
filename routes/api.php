@@ -186,6 +186,8 @@ Route::prefix('v1')->group(function () {
             Route::post('/promo-events', [\App\Http\Controllers\Api\V1\PromoEventController::class, 'store']);
             Route::put('/promo-events/{promoEvent}', [\App\Http\Controllers\Api\V1\PromoEventController::class, 'update']);
             Route::delete('/promo-events/{promoEvent}', [\App\Http\Controllers\Api\V1\PromoEventController::class, 'destroy']);
+            Route::post('/promo-events/{promoEvent}/stamp-icon', [\App\Http\Controllers\Api\V1\PromoEventController::class, 'uploadStampIcon']);
+            Route::delete('/promo-events/{promoEvent}/stamp-icon', [\App\Http\Controllers\Api\V1\PromoEventController::class, 'removeStampIcon']);
             Route::get('/promo-events/{promoEvent}/claims', [\App\Http\Controllers\Api\V1\PromoEventController::class, 'claims']);
             Route::get('/promo-events/{promoEvent}/customers', [\App\Http\Controllers\Api\V1\PromoEventController::class, 'customers']);
             Route::get('/promo-events/{promoEvent}/customers/{customer}', [\App\Http\Controllers\Api\V1\PromoEventController::class, 'customer']);
