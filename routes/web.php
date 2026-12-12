@@ -151,6 +151,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('parcels.show');
 
     // Stall Mapping
+    // Cashier scans the customer's stamp-card QR (signed link) to give the reward
+    Route::middleware(['role:cashier|admin', 'signed:relative'])->group(function () {
+        Route::get('promos/redeem/{promoEvent}/{customer}', [\App\Http\Controllers\PromoRedeemController::class, 'show'])
+            ->name('promos.redeem.show');
+        Route::post('promos/redeem/{promoEvent}/{customer}', [\App\Http\Controllers\PromoRedeemController::class, 'store'])
+            ->middleware('throttle:30,1')
+            ->name('promos.redeem.store');
+    });
+
     Route::get('promos', [\App\Http\Controllers\PromoEventPageController::class, 'index'])
         ->middleware('role:admin')
         ->name('promos');

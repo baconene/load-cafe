@@ -9,9 +9,15 @@ const ALL_CACHES    = [STATIC_CACHE, API_CACHE, PAGE_CACHE]
 // ── Lifecycle ──────────────────────────────────────────────────────────────────
 self.addEventListener('install', event => {
     self.skipWaiting()
-    // Pre-cache /pos so it's always available as an offline fallback
+    // Pre-cache /pos so it's always available as an offline fallback.
+    // Sent with Accept: application/json so that, when nobody is logged in yet,
+    // Laravel answers 401 instead of saving /pos as the "after login" page —
+    // otherwise a staff deep link (e.g. scanning a customer's reward QR) would
+    // land on POS after logging in. Logged-in responses are the same HTML page.
     event.waitUntil(
-        caches.open(PAGE_CACHE).then(cache => cache.add('/pos').catch(() => {}))
+        caches.open(PAGE_CACHE).then(cache =>
+            cache.add(new Request('/pos', { headers: { Accept: 'application/json' } })).catch(() => {})
+        )
     )
 })
 

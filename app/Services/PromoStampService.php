@@ -6,7 +6,9 @@ use App\Models\Customer;
 use App\Models\Order;
 use App\Models\PromoClaim;
 use App\Models\PromoEvent;
+use App\Models\PromoRedemption;
 use App\Models\PromoStamp;
+use App\Models\User;
 use Illuminate\Database\QueryException;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
@@ -218,17 +220,79 @@ class PromoStampService
 
     /**
      * Stamp-card progress for a customer on one event.
+     *
+     * Every `stamps_required` stamps completes a card (= 1 reward). Rewards are
+     * "available" until a cashier marks them claimed (promo_redemptions).
      */
-    public function cardProgress(PromoEvent $event, int $totalStamps): array
+    public function cardProgress(PromoEvent $event, int $totalStamps, int $redeemed = 0): array
     {
-        $required = max(1, (int) $event->stamps_required);
+        $required  = max(1, (int) $event->stamps_required);
+        $unlocked  = intdiv($totalStamps, $required);
+        $available = max(0, $unlocked - $redeemed);
 
         return [
-            'total_stamps'     => $totalStamps,
-            'stamps_required'  => $required,
-            'rewards_unlocked' => intdiv($totalStamps, $required),
-            'current_card'     => $totalStamps % $required,
+            'total_stamps'      => $totalStamps,
+            'stamps_required'   => $required,
+            'rewards_unlocked'  => $unlocked,
+            'rewards_redeemed'  => $redeemed,
+            'rewards_available' => $available,
+            // Stamps on the card being filled now (a full card stays full until claimed)
+            'current_card'      => $available > 0 ? $required : $totalStamps % $required,
+            'next_card_stamps'  => $totalStamps % $required,
         ];
+    }
+
+    /** Progress for one customer, read fresh from the database. */
+    public function customerProgress(PromoEvent $event, Customer $customer): array
+    {
+        return $this->cardProgress(
+            $event,
+            PromoStamp::where('promo_event_id', $event->id)->where('customer_id', $customer->id)->count(),
+            PromoRedemption::where('promo_event_id', $event->id)->where('customer_id', $customer->id)->count(),
+        );
+    }
+
+    /**
+     * Cashier marks one completed card as claimed.
+     *
+     * @return array{ok: bool, message: string, redemption: ?PromoRedemption}
+     */
+    public function redeem(PromoEvent $event, Customer $customer, ?User $cashier, ?CarbonInterface $now = null): array
+    {
+        $now ??= now();
+
+        if (! $event->isStampCard()) {
+            return ['ok' => false, 'message' => 'This promo has no stamp-card reward.', 'redemption' => null];
+        }
+
+        try {
+            return DB::transaction(function () use ($event, $customer, $cashier, $now) {
+                // Serialise redemptions for this customer so a double tap can't give two rewards.
+                Customer::whereKey($customer->id)->lockForUpdate()->first();
+
+                $progress = $this->customerProgress($event, $customer);
+                if ($progress['rewards_available'] < 1) {
+                    return ['ok' => false, 'message' => 'No reward available — this card is not complete yet or was already claimed.', 'redemption' => null];
+                }
+
+                $redemption = PromoRedemption::create([
+                    'promo_event_id'     => $event->id,
+                    'customer_id'        => $customer->id,
+                    'redeemed_by'        => $cashier?->id,
+                    'card_number'        => $progress['rewards_redeemed'] + 1,
+                    'stamps_used'        => $progress['stamps_required'],
+                    'reward_description' => $event->reward_description,
+                    'redeemed_at'        => $now,
+                ]);
+
+                return ['ok' => true, 'message' => 'Reward marked as claimed.', 'redemption' => $redemption];
+            });
+        } catch (QueryException $e) {
+            if ($this->isUniqueViolation($e)) {
+                return ['ok' => false, 'message' => 'This reward was just claimed.', 'redemption' => null];
+            }
+            throw $e;
+        }
     }
 
     private function isUniqueViolation(QueryException $e): bool

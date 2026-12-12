@@ -218,7 +218,9 @@ class PromoStampClaimTest extends TestCase
                 ->where('customer.email', 'guest@example.com')
                 ->where('customer.total_stamps', 12)
                 ->where('cards.0.progress.rewards_unlocked', 1)
-                ->where('cards.0.progress.current_card', 2));
+                ->where('cards.0.progress.rewards_available', 1)
+                ->where('cards.0.progress.current_card', 10) // full card stays full until the cashier claims it
+                ->where('cards.0.progress.next_card_stamps', 2));
     }
 
     public function test_admin_can_create_a_promo_and_see_claims(): void

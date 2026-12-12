@@ -41,6 +41,11 @@ class PromoEvent extends Model
         return $this->hasMany(PromoStamp::class);
     }
 
+    public function redemptions()
+    {
+        return $this->hasMany(PromoRedemption::class);
+    }
+
     public function isStampCard(): bool
     {
         return $this->type === self::TYPE_STAMP_CARD;

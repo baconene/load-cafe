@@ -3,7 +3,7 @@ import { ref, reactive, onMounted, computed } from 'vue'
 import { Head } from '@inertiajs/vue3'
 import { toast } from 'vue-sonner'
 import api from '@/utils/api'
-import { Sparkles, Plus, Pencil, Trash2, X, Copy, Users, Stamp, Receipt, Link2 } from 'lucide-vue-next'
+import { Sparkles, Plus, Pencil, Trash2, X, Copy, Users, Stamp, Receipt, Link2, Gift } from 'lucide-vue-next'
 
 defineOptions({
     layout: {
@@ -22,7 +22,7 @@ interface PromoEvent {
     stamps_required: number | null; reward_description: string | null
     eligible_category_ids: number[]; max_stamps_per_order: number | null
     accent_color: string | null; is_active: boolean; status: string
-    claims_count: number; stamps_count: number; customers_count?: number
+    claims_count: number; stamps_count: number; customers_count?: number; redemptions_count: number
 }
 interface Claim { id: number; order_id: number; stamps: number; customer: { name: string; email: string } | null; claimed_at: string }
 
@@ -149,7 +149,7 @@ const hasEvents = computed(() => events.value.length > 0)
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
                 <h1 class="text-2xl font-black flex items-center gap-2"><Sparkles class="h-6 w-6 text-primary" /> Promos &amp; Events</h1>
-                <p class="text-sm text-muted-foreground">Guests scan their receipt QR and log in to collect stamps. 1 item = 1 stamp; each receipt can be claimed once.</p>
+                <p class="text-sm text-muted-foreground">Guests scan their receipt QR and log in to collect stamps (1 item = 1 stamp; each receipt once). When a card is full, scan the QR on the customer's card to give the reward.</p>
             </div>
             <button type="button" class="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground flex items-center gap-1.5 hover:opacity-90" @click="openCreate">
                 <Plus class="h-4 w-4" /> New promo
@@ -192,10 +192,11 @@ const hasEvents = computed(() => events.value.length > 0)
                         <b>{{ e.stamps_required }} stamps</b> = {{ e.reward_description || 'reward' }}
                         <span class="block text-xs text-muted-foreground">Counts: {{ categoryNames(e.eligible_category_ids) }}<template v-if="e.max_stamps_per_order"> · max {{ e.max_stamps_per_order }}/receipt</template></span>
                     </p>
-                    <div class="grid grid-cols-3 gap-2 text-center">
+                    <div class="grid grid-cols-4 gap-2 text-center">
                         <div class="rounded-lg bg-muted/60 py-2"><Receipt class="mx-auto h-4 w-4 text-muted-foreground" /><p class="font-black">{{ e.claims_count }}</p><p class="text-[10px] uppercase text-muted-foreground">Receipts</p></div>
                         <div class="rounded-lg bg-muted/60 py-2"><Stamp class="mx-auto h-4 w-4 text-muted-foreground" /><p class="font-black">{{ e.stamps_count }}</p><p class="text-[10px] uppercase text-muted-foreground">Stamps</p></div>
                         <div class="rounded-lg bg-muted/60 py-2"><Users class="mx-auto h-4 w-4 text-muted-foreground" /><p class="font-black">{{ e.customers_count ?? 0 }}</p><p class="text-[10px] uppercase text-muted-foreground">Customers</p></div>
+                        <div class="rounded-lg bg-muted/60 py-2"><Gift class="mx-auto h-4 w-4 text-muted-foreground" /><p class="font-black">{{ e.redemptions_count }}</p><p class="text-[10px] uppercase text-muted-foreground">Rewards</p></div>
                     </div>
                     <div class="flex gap-2">
                         <button type="button" class="flex-1 rounded-lg border px-3 py-1.5 text-sm font-semibold hover:bg-muted" @click="openClaims(e)">Claims</button>

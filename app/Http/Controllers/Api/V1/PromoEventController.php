@@ -21,7 +21,7 @@ class PromoEventController extends Controller
             ->pluck('total', 'promo_event_id');
 
         $events = PromoEvent::query()
-            ->withCount(['claims', 'stamps'])
+            ->withCount(['claims', 'stamps', 'redemptions'])
             ->orderByDesc('starts_at')
             ->get()
             ->map(fn (PromoEvent $e) => $this->present($e) + ['customers_count' => (int) ($customers[$e->id] ?? 0)]);
@@ -36,14 +36,14 @@ class PromoEventController extends Controller
 
         $event = PromoEvent::create($data);
 
-        return response()->json(['data' => $this->present($event->loadCount(['claims', 'stamps']))], 201);
+        return response()->json(['data' => $this->present($event->loadCount(['claims', 'stamps', 'redemptions']))], 201);
     }
 
     public function update(Request $request, PromoEvent $promoEvent): JsonResponse
     {
         $promoEvent->update($this->validated($request));
 
-        return response()->json(['data' => $this->present($promoEvent->loadCount(['claims', 'stamps']))]);
+        return response()->json(['data' => $this->present($promoEvent->loadCount(['claims', 'stamps', 'redemptions']))]);
     }
 
     public function destroy(PromoEvent $promoEvent): JsonResponse
@@ -137,6 +137,7 @@ class PromoEventController extends Controller
             'status'                => $e->status(),
             'claims_count'          => $e->claims_count ?? 0,
             'stamps_count'          => $e->stamps_count ?? 0,
+            'redemptions_count'     => $e->redemptions_count ?? 0,
         ];
     }
 }

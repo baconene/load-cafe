@@ -1,0 +1,167 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Category;
+use App\Models\Customer;
+use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\Product;
+use App\Models\PromoEvent;
+use App\Models\PromoRedemption;
+use App\Models\User;
+use App\Services\PromoStampService;
+use Database\Seeders\PromoEventSeeder;
+use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Tests\TestCase;
+
+class PromoRedemptionTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private PromoEvent $event;
+    private Customer $customer;
+    private User $cashier;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        Carbon::setTestNow(Carbon::parse('2026-12-12 15:00:00', 'Asia/Manila'));
+
+        $this->seed([RolePermissionSeeder::class, PromoEventSeeder::class]);
+        $this->event    = PromoEvent::where('slug', 'holiday-brew-stamp-card')->firstOrFail(); // 10 stamps = reward
+        $this->customer = Customer::create(['name' => 'Ana', 'email' => 'ana@example.com', 'password' => 'secret-pass']);
+        $this->cashier  = User::factory()->create(['name' => 'Cashier Jo']);
+        $this->cashier->assignRole('cashier');
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
+
+    private function giveStamps(int $qty): void
+    {
+        $cat     = Category::firstOrCreate(['slug' => 'coffee'], ['name' => 'Coffee']);
+        $product = Product::forceCreate(['category_id' => $cat->id, 'name' => 'Latte '.uniqid(), 'price' => 120, 'is_active' => true]);
+        $order   = Order::create([
+            'user_id' => $this->cashier->id, 'order_type' => 'dine_in', 'status' => 'completed',
+            'payment_status' => 'paid', 'total_amount' => 0,
+        ]);
+        OrderItem::forceCreate(['order_id' => $order->id, 'product_id' => $product->id, 'quantity' => $qty, 'unit_price' => 120, 'subtotal' => 120 * $qty]);
+
+        app(PromoStampService::class)->claimAll($this->customer, $order->fresh());
+    }
+
+    /** The QR URL exactly as the customer's card renders it. */
+    private function qrUrl(): string
+    {
+        $this->actingAs($this->customer, 'customer');
+        $url = null;
+        $this->get(route('customer.dashboard'))->assertInertia(function ($page) use (&$url) {
+            $url = $page->toArray()['props']['cards'][0]['redeem_url'];
+        });
+        app('auth')->forgetGuards();
+
+        $this->assertNotNull($url);
+
+        return parse_url($url, PHP_URL_PATH).'?'.parse_url($url, PHP_URL_QUERY);
+    }
+
+    public function test_cashier_scans_the_card_qr_and_marks_the_reward_claimed(): void
+    {
+        $this->giveStamps(12);
+        $url = $this->qrUrl();
+
+        $this->actingAs($this->cashier)->get($url)
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('PromoRedeemPage')
+                ->where('customer.name', 'Ana')
+                ->where('progress.rewards_available', 1));
+
+        $this->actingAs($this->cashier)->post($url)->assertRedirect($url);
+
+        $r = PromoRedemption::sole();
+        $this->assertSame(1, $r->card_number);
+        $this->assertSame(10, $r->stamps_used);
+        $this->assertSame($this->cashier->id, $r->redeemed_by);
+
+        // Second tap (or re-scan) can't give the same reward again
+        $this->actingAs($this->cashier)->post($url)
+            ->assertSessionHas('promo_redeem.ok', false);
+        $this->assertSame(1, PromoRedemption::count());
+
+        // Customer's card now shows the reward as used and 2 stamps on the next card
+        $this->actingAs($this->customer, 'customer')->get(route('customer.dashboard'))
+            ->assertInertia(fn ($page) => $page
+                ->where('cards.0.progress.rewards_available', 0)
+                ->where('cards.0.progress.rewards_redeemed', 1)
+                ->where('cards.0.progress.current_card', 2)
+                ->where('cards.0.redemptions.0.card_number', 1));
+    }
+
+    public function test_two_full_cards_give_exactly_two_rewards(): void
+    {
+        $this->giveStamps(25);
+        $url = $this->qrUrl();
+
+        $this->actingAs($this->cashier)->post($url);
+        $this->actingAs($this->cashier)->post($url);
+        $this->actingAs($this->cashier)->post($url)->assertSessionHas('promo_redeem.ok', false);
+
+        $this->assertSame([1, 2], PromoRedemption::orderBy('card_number')->pluck('card_number')->all());
+    }
+
+    public function test_incomplete_card_cannot_be_redeemed(): void
+    {
+        $this->giveStamps(9);
+        $url = $this->qrUrl();
+
+        $this->actingAs($this->cashier)->post($url)->assertSessionHas('promo_redeem.ok', false);
+        $this->assertSame(0, PromoRedemption::count());
+    }
+
+    public function test_tampered_qr_is_rejected(): void
+    {
+        $this->giveStamps(10);
+        $other = Customer::create(['name' => 'Bea', 'email' => 'bea@example.com', 'password' => 'secret-pass']);
+        $url   = $this->qrUrl();
+        $fake  = str_replace("/{$this->customer->id}?", "/{$other->id}?", $url);
+
+        $this->actingAs($this->cashier)->get($fake)->assertForbidden();
+        $this->actingAs($this->cashier)->post($fake)->assertForbidden();
+        $this->assertSame(0, PromoRedemption::count());
+    }
+
+    public function test_only_cashier_or_admin_can_use_the_qr(): void
+    {
+        $this->giveStamps(10);
+        $url = $this->qrUrl();
+
+        $this->get($url)->assertRedirect(route('login')); // not signed in
+
+        $kitchen = User::factory()->create();
+        $kitchen->assignRole('kitchen');
+        $this->actingAs($kitchen)->post($url)->assertForbidden();
+
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+        $this->actingAs($admin)->post($url)->assertSessionHas('promo_redeem.ok', true);
+    }
+
+    public function test_qr_only_on_cards_with_a_reward_waiting_is_rendered_but_link_always_exists(): void
+    {
+        $this->giveStamps(3);
+
+        $this->actingAs($this->customer, 'customer')->get(route('customer.dashboard'))
+            ->assertInertia(fn ($page) => $page
+                ->where('cards.0.progress.rewards_available', 0)
+                ->where('cards.0.progress.current_card', 3)
+                ->has('cards.0.redeem_url'));
+    }
+}

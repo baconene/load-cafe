@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Customer;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\PromoEvent;
+use App\Models\PromoRedemption;
 use App\Models\PromoStamp;
+use Illuminate\Support\Facades\URL;
 use App\Services\PromoStampService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -30,6 +32,11 @@ class CustomerPortalController extends Controller
             ->groupBy('promo_event_id')
             ->pluck('total', 'promo_event_id');
 
+        $redeemedTotals = PromoRedemption::where('customer_id', $customer->id)
+            ->selectRaw('promo_event_id, COUNT(*) as total')
+            ->groupBy('promo_event_id')
+            ->pluck('total', 'promo_event_id');
+
         $events = PromoEvent::query()
             ->where('is_active', true)
             ->where(function ($q) use ($stampTotals) {
@@ -41,7 +48,7 @@ class CustomerPortalController extends Controller
             ->filter(fn (PromoEvent $e) => $e->isClaimOpen() || $stampTotals->has($e->id))
             ->values();
 
-        $cards = $events->map(function (PromoEvent $e) use ($customer, $stampTotals, $tz) {
+        $cards = $events->map(function (PromoEvent $e) use ($customer, $stampTotals, $redeemedTotals, $tz) {
             $card = [
                 'id'                 => $e->id,
                 'name'               => $e->name,
@@ -56,10 +63,33 @@ class CustomerPortalController extends Controller
                 'claim_deadline'     => $e->claimDeadline()->setTimezone($tz)->format('M d, Y'),
                 'progress'           => null,
                 'history'            => [],
+                'redemptions'        => [],
+                'redeem_url'         => null,
             ];
 
             if ($e->isStampCard()) {
-                $card['progress'] = $this->stamps->cardProgress($e, (int) ($stampTotals[$e->id] ?? 0));
+                $card['progress'] = $this->stamps->cardProgress(
+                    $e,
+                    (int) ($stampTotals[$e->id] ?? 0),
+                    (int) ($redeemedTotals[$e->id] ?? 0),
+                );
+                // QR the cashier scans to mark a reward claimed. Signed (relative, so it
+                // survives proxies/https offloading) — the customer id can't be tampered with.
+                $card['redeem_url'] = url(URL::signedRoute(
+                    'promos.redeem.show',
+                    ['promoEvent' => $e->id, 'customer' => $customer->id],
+                    absolute: false,
+                ));
+                $card['redemptions'] = PromoRedemption::where('promo_event_id', $e->id)
+                    ->where('customer_id', $customer->id)
+                    ->latest('redeemed_at')
+                    ->limit(20)
+                    ->get()
+                    ->map(fn ($r) => [
+                        'card_number' => $r->card_number,
+                        'reward'      => $r->reward_description,
+                        'redeemed_at' => $r->redeemed_at->setTimezone($tz)->format('M d, Y h:i A'),
+                    ]);
                 $card['history']  = $e->claims()
                     ->where('customer_id', $customer->id)
                     ->latest('claimed_at')
