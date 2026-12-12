@@ -180,6 +180,14 @@ Route::prefix('v1')->group(function () {
         Route::post('/print-jobs/{printJob}/ack', [\App\Http\Controllers\Api\V1\PrintJobController::class, 'acknowledge']);
         Route::post('/print-jobs/{printJob}/retry', [\App\Http\Controllers\Api\V1\PrintJobController::class, 'retry']);
 
+        Route::middleware('role:admin')->group(function () {
+            Route::get('/promo-events', [\App\Http\Controllers\Api\V1\PromoEventController::class, 'index']);
+            Route::post('/promo-events', [\App\Http\Controllers\Api\V1\PromoEventController::class, 'store']);
+            Route::put('/promo-events/{promoEvent}', [\App\Http\Controllers\Api\V1\PromoEventController::class, 'update']);
+            Route::delete('/promo-events/{promoEvent}', [\App\Http\Controllers\Api\V1\PromoEventController::class, 'destroy']);
+            Route::get('/promo-events/{promoEvent}/claims', [\App\Http\Controllers\Api\V1\PromoEventController::class, 'claims']);
+        });
+
         Route::get('/shareholders', [\App\Http\Controllers\Api\V1\ShareholderController::class, 'index']);
         Route::post('/shareholders', [\App\Http\Controllers\Api\V1\ShareholderController::class, 'store']);
         Route::put('/shareholders/{shareholder}', [\App\Http\Controllers\Api\V1\ShareholderController::class, 'update']);

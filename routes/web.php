@@ -43,6 +43,31 @@ Route::get('/public/orders/{token}', [\App\Http\Controllers\PublicOrderControlle
     ->where('token', '[0-9a-f]{32}')
     ->name('public.orders.show');
 
+// ── Promo & Events: customer (guest) accounts ────────────────────────────────
+// Customers use their own `customer` guard and can only see their details and
+// promo cards. Staff routes below use the default `web` guard.
+Route::prefix('customer')->name('customer.')->group(function () {
+    Route::middleware('guest:customer')->group(function () {
+        Route::get('register', [\App\Http\Controllers\Customer\CustomerAuthController::class, 'showRegister'])->name('register');
+        Route::post('register', [\App\Http\Controllers\Customer\CustomerAuthController::class, 'register'])
+            ->middleware('throttle:10,1')->name('register.store');
+        Route::get('login', [\App\Http\Controllers\Customer\CustomerAuthController::class, 'showLogin'])->name('login');
+        Route::post('login', [\App\Http\Controllers\Customer\CustomerAuthController::class, 'login'])
+            ->middleware('throttle:6,1')->name('login.store');
+    });
+
+    Route::middleware('auth:customer')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Customer\CustomerPortalController::class, 'dashboard'])->name('dashboard');
+        Route::post('logout', [\App\Http\Controllers\Customer\CustomerAuthController::class, 'logout'])->name('logout');
+    });
+});
+
+// Claim stamps from a scanned receipt (sends guests to log in first)
+Route::post('/public/orders/{token}/claim', [\App\Http\Controllers\Customer\CustomerPortalController::class, 'claim'])
+    ->where('token', '[0-9a-f]{32}')
+    ->middleware('throttle:20,1')
+    ->name('public.orders.claim');
+
 Route::inertia('/printing-architecture', 'PrintingArchitecture')
     ->name('printing.architecture');
 
@@ -126,6 +151,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('parcels.show');
 
     // Stall Mapping
+    Route::get('promos', [\App\Http\Controllers\PromoEventPageController::class, 'index'])
+        ->middleware('role:admin')
+        ->name('promos');
+
     Route::get('mapping', fn () => \Inertia\Inertia::render('Mapping'))
         ->name('mapping')
         ->middleware('role:admin');

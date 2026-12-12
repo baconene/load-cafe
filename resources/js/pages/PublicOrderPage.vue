@@ -2,6 +2,7 @@
 import { Head, usePage } from '@inertiajs/vue3'
 import { computed } from 'vue'
 import { ShoppingBag, User, MapPin, Clock, CreditCard, Package, Receipt } from 'lucide-vue-next'
+import ReceiptPromoClaim, { type ReceiptPromo } from '@/components/promo/ReceiptPromoClaim.vue'
 
 defineOptions({ layout: null })
 
@@ -19,7 +20,7 @@ interface Order {
     items: OrderItem[]; payment: OrderPayment | null
 }
 
-const props = defineProps<{ order: Order }>()
+const props = defineProps<{ order: Order; promo?: ReceiptPromo }>()
 
 const fmt = (v: number) => '₱' + v.toLocaleString('en-PH', { minimumFractionDigits: 2 })
 
@@ -201,6 +202,9 @@ const statusBg = (s: string) => ({
                 <p class="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2">Notes</p>
                 <p class="text-sm">{{ order.notes }}</p>
             </div>
+
+            <!-- Promo & Events: claim stamps from this receipt -->
+            <ReceiptPromoClaim v-if="promo" :promo="promo" />
 
             <p class="text-center text-xs text-muted-foreground pt-2 pb-4">
                 Thank you for dining with us ♥ · {{ brandName }}

@@ -19,7 +19,8 @@ class HandleInertiaRequests extends Middleware
 
     public function share(Request $request): array
     {
-        $user = $request->user();
+        // Staff user only (web guard). Customer pages sign in on the 'customer' guard.
+        $user = $request->user('web');
 
         return [
             ...parent::share($request),

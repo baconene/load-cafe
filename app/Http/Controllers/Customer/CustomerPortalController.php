@@ -1,0 +1,103 @@
+<?php
+
+namespace App\Http\Controllers\Customer;
+
+use App\Http\Controllers\Controller;
+use App\Models\Order;
+use App\Models\PromoEvent;
+use App\Models\PromoStamp;
+use App\Services\PromoStampService;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/**
+ * What a signed-in guest sees: their own details and their promo cards. Nothing else.
+ */
+class CustomerPortalController extends Controller
+{
+    public function __construct(private PromoStampService $stamps) {}
+
+    public function dashboard(): Response
+    {
+        $customer = Auth::guard('customer')->user();
+        $tz       = 'Asia/Manila';
+
+        $stampTotals = PromoStamp::where('customer_id', $customer->id)
+            ->selectRaw('promo_event_id, COUNT(*) as total')
+            ->groupBy('promo_event_id')
+            ->pluck('total', 'promo_event_id');
+
+        $events = PromoEvent::query()
+            ->where('is_active', true)
+            ->where(function ($q) use ($stampTotals) {
+                $q->where('starts_at', '<=', now())
+                  ->orWhereIn('id', $stampTotals->keys());
+            })
+            ->orderByDesc('starts_at')
+            ->get()
+            ->filter(fn (PromoEvent $e) => $e->isClaimOpen() || $stampTotals->has($e->id))
+            ->values();
+
+        $cards = $events->map(function (PromoEvent $e) use ($customer, $stampTotals, $tz) {
+            $card = [
+                'id'                 => $e->id,
+                'name'               => $e->name,
+                'type'               => $e->type,
+                'description'        => $e->description,
+                'terms'              => $e->terms,
+                'reward_description' => $e->reward_description,
+                'accent_color'       => $e->accent_color,
+                'status'             => $e->status(),
+                'starts_at'          => $e->starts_at->setTimezone($tz)->format('M d, Y'),
+                'ends_at'            => $e->ends_at->setTimezone($tz)->format('M d, Y'),
+                'claim_deadline'     => $e->claimDeadline()->setTimezone($tz)->format('M d, Y'),
+                'progress'           => null,
+                'history'            => [],
+            ];
+
+            if ($e->isStampCard()) {
+                $card['progress'] = $this->stamps->cardProgress($e, (int) ($stampTotals[$e->id] ?? 0));
+                $card['history']  = $e->claims()
+                    ->where('customer_id', $customer->id)
+                    ->latest('claimed_at')
+                    ->limit(20)
+                    ->get()
+                    ->map(fn ($c) => [
+                        'order_id'   => $c->order_id,
+                        'stamps'     => $c->stamps_count,
+                        'claimed_at' => $c->claimed_at->setTimezone($tz)->format('M d, Y h:i A'),
+                    ]);
+            }
+
+            return $card;
+        });
+
+        return Inertia::render('customer/Dashboard', [
+            'customer' => [
+                'name'         => $customer->name,
+                'email'        => $customer->email,
+                'phone'        => $customer->phone,
+                'member_since' => $customer->created_at->setTimezone($tz)->format('M d, Y'),
+                'total_stamps' => (int) $stampTotals->sum(),
+            ],
+            'cards' => $cards,
+        ]);
+    }
+
+    /** Claim button on the scanned receipt. */
+    public function claim(Request $request, string $token): RedirectResponse
+    {
+        $order    = Order::where('public_token', $token)->firstOrFail();
+        $customer = Auth::guard('customer')->user();
+
+        if (! $customer) {
+            return redirect()->route('customer.login', ['claim' => $order->public_token]);
+        }
+
+        return redirect()->route('public.orders.show', $order->public_token)
+            ->with('promo_claim', $this->stamps->claimAll($customer, $order));
+    }
+}

@@ -21,6 +21,15 @@ return Application::configure(basePath: dirname(__DIR__))
             'role_or_permission' => \Spatie\Permission\Middleware\RoleOrPermissionMiddleware::class,
         ]);
 
+        // Customer (promo) pages send guests to the customer login, and signed-in
+        // customers away from the customer login/register pages.
+        $middleware->redirectGuestsTo(fn (\Illuminate\Http\Request $request) => $request->is('customer', 'customer/*')
+            ? route('customer.login', ['redirect' => '/'.ltrim($request->path(), '/')])
+            : route('login'));
+        $middleware->redirectUsersTo(fn (\Illuminate\Http\Request $request) => $request->is('customer', 'customer/*')
+            ? route('customer.dashboard')
+            : route('dashboard'));
+
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 
         $middleware->api(prepend: [
