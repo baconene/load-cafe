@@ -47,7 +47,7 @@ class PromoRedeemController extends Controller
         $card = $this->resolve($request->fullUrl(), $promoEvent, $customer);
         abort_unless($card, 403, 'This reward code is not valid.');
 
-        $result = $this->stamps->redeem($card[0], $card[1], $request->user());
+        $result = $this->stamps->redeem($card[0], $card[1], $request->user(), null, $card[2]);
 
         return redirect()->to($request->getRequestUri())->with('promo_redeem', [
             'ok'      => $result['ok'],
@@ -68,7 +68,7 @@ class PromoRedeemController extends Controller
         $card = $this->fromCode($request->validate(['code' => ['required', 'string', 'max:500']])['code']);
 
         if (! $card) {
-            return response()->json(['message' => 'That code isn\'t a valid reward QR. Ask the customer to open their stamp card and try again.'], 422);
+            return response()->json(['message' => 'That code isn\'t a valid reward QR. Ask the customer to refresh their stamp card and try again.'], 422);
         }
 
         return response()->json(['data' => $this->present(...$card)]);
@@ -83,7 +83,7 @@ class PromoRedeemController extends Controller
             return response()->json(['message' => 'That code isn\'t a valid reward QR.'], 422);
         }
 
-        $result = $this->stamps->redeem($card[0], $card[1], $request->user());
+        $result = $this->stamps->redeem($card[0], $card[1], $request->user(), null, $card[2]);
 
         return response()->json([
             'ok'      => $result['ok'],
@@ -94,18 +94,18 @@ class PromoRedeemController extends Controller
 
     // ── Helpers ─────────────────────────────────────────────────────────────
 
-    /** @return array{0:PromoEvent,1:Customer}|null */
+    /** @return array{0:PromoEvent,1:Customer,2:int}|null */
     private function resolve(string $url, int $eventId, int $customerId): ?array
     {
         $parsed = PromoRedeemCode::parse($url);
-        if (! $parsed || $parsed !== [$eventId, $customerId]) {
+        if (! $parsed || $parsed[0] !== $eventId || $parsed[1] !== $customerId) {
             return null;
         }
 
         return $this->load($parsed);
     }
 
-    /** @return array{0:PromoEvent,1:Customer}|null */
+    /** @return array{0:PromoEvent,1:Customer,2:int}|null */
     private function fromCode(string $code): ?array
     {
         $parsed = PromoRedeemCode::parse($code);
@@ -113,21 +113,36 @@ class PromoRedeemController extends Controller
         return $parsed ? $this->load($parsed) : null;
     }
 
-    /** @return array{0:PromoEvent,1:Customer}|null */
+    /** @return array{0:PromoEvent,1:Customer,2:int}|null */
     private function load(array $ids): ?array
     {
         $event    = PromoEvent::find($ids[0]);
         $customer = Customer::find($ids[1]);
 
-        return $event && $customer ? [$event, $customer] : null;
+        return $event && $customer ? [$event, $customer, $ids[2]] : null;
     }
 
-    private function present(PromoEvent $event, Customer $customer): array
+    private function present(PromoEvent $event, Customer $customer, int $cardNumber): array
     {
-        $tz = 'Asia/Manila';
+        $tz       = 'Asia/Manila';
+        $progress = $this->stamps->customerProgress($event, $customer);
+        $claimed  = PromoRedemption::with('cashier:id,name')
+            ->where('promo_event_id', $event->id)
+            ->where('customer_id', $customer->id)
+            ->where('card_number', $cardNumber)
+            ->first();
+
+        // ready: this card is complete and waiting · claimed: already given · not_ready: not full yet
+        $state = $claimed ? 'claimed' : ($cardNumber === $progress['claimable_card'] ? 'ready' : 'not_ready');
 
         return [
-            'code'  => PromoRedeemCode::make($event->id, $customer->id),
+            'code'  => PromoRedeemCode::make($event->id, $customer->id, $cardNumber),
+            'card'  => [
+                'number'     => $cardNumber,
+                'state'      => $state,
+                'claimed_at' => $claimed?->redeemed_at->setTimezone($tz)->format('M d, Y h:i A'),
+                'claimed_by' => $claimed?->cashier?->name,
+            ],
             'event' => [
                 'id'                 => $event->id,
                 'name'               => $event->name,
@@ -141,7 +156,7 @@ class PromoRedeemController extends Controller
                 'email' => $customer->email,
                 'phone' => $customer->phone,
             ],
-            'progress'    => $this->stamps->customerProgress($event, $customer),
+            'progress'    => $progress,
             'redemptions' => PromoRedemption::with('cashier:id,name')
                 ->where('promo_event_id', $event->id)
                 ->where('customer_id', $customer->id)

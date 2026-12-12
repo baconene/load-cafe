@@ -76,8 +76,11 @@ class CustomerPortalController extends Controller
                 );
                 // QR the cashier scans: a short tamper-proof code inside a link
                 // (the in-app scanner reads the code; a phone camera opens the link).
-                $card['redeem_url']  = PromoRedeemCode::url($e->id, $customer->id);
-                $card['redeem_code'] = PromoRedeemCode::make($e->id, $customer->id);
+                // Each completed card has its own QR; it stops working once that card is claimed.
+                if ($n = $card['progress']['claimable_card']) {
+                    $card['redeem_url']  = PromoRedeemCode::url($e->id, $customer->id, $n);
+                    $card['redeem_code'] = PromoRedeemCode::make($e->id, $customer->id, $n);
+                }
                 $card['redemptions'] = PromoRedemption::where('promo_event_id', $e->id)
                     ->where('customer_id', $customer->id)
                     ->latest('redeemed_at')

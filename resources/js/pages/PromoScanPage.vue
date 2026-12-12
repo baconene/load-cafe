@@ -22,9 +22,11 @@ interface Progress {
     total_stamps: number; stamps_required: number
     rewards_unlocked: number; rewards_redeemed: number; rewards_available: number
     current_card: number; next_card_stamps: number
+    card_number: number; claimable_card: number | null
 }
 interface Card {
     code: string
+    card: { number: number; state: 'ready' | 'claimed' | 'not_ready'; claimed_at: string | null; claimed_by: string | null }
     event: { id: number; name: string; reward_description: string | null; accent_color: string | null; status: string; is_stamp_card: boolean }
     customer: { name: string; email: string; phone: string | null }
     progress: Progress
@@ -318,13 +320,17 @@ const accent = () => promoAccent(card.value?.event.accent_color)
             <template v-else-if="card">
                 <div v-if="phase === 'done'" class="sc-done" role="status">
                     <CheckCircle2 class="h-12 w-12" />
-                    <p class="text-xl font-black">Reward approved!</p>
+                    <p class="text-xl font-black">Card #{{ card.card.number }} reward approved!</p>
                     <p class="text-sm">Hand over: <b>{{ approvedMessage }}</b></p>
+                    <p class="text-xs opacity-80">This QR is now used up.</p>
                 </div>
 
                 <div class="overflow-hidden rounded-2xl border bg-card shadow-lg">
                     <div class="p-4 text-white" :style="{ background: `linear-gradient(135deg, ${accent()}, ${accent()}cc)` }">
-                        <p class="text-[11px] font-bold uppercase tracking-wider opacity-90">Stamp card</p>
+                        <div class="flex items-center justify-between gap-2">
+                            <p class="text-[11px] font-bold uppercase tracking-wider opacity-90">Stamp card</p>
+                            <span class="rounded-full bg-white/25 px-2.5 py-0.5 text-xs font-black">Card #{{ card.card.number }}</span>
+                        </div>
                         <p class="text-xl font-black leading-tight">{{ card.event.name }}</p>
                     </div>
                     <div class="p-4 space-y-4">
@@ -348,8 +354,18 @@ const accent = () => promoAccent(card.value?.event.accent_color)
                         </div>
 
                         <template v-if="phase !== 'done'">
-                            <div v-if="card.progress.rewards_available > 0" class="space-y-2">
-                                <p class="text-center text-sm">Card complete — give <b>{{ card.event.reward_description || 'the reward' }}</b>.</p>
+                            <!-- This card's QR was already used -->
+                            <div v-if="card.card.state === 'claimed'" class="rounded-xl border border-red-400/60 bg-red-500/10 p-3 text-sm text-red-500" role="alert">
+                                <p class="font-bold">Card #{{ card.card.number }}'s reward was already claimed.</p>
+                                <p class="mt-0.5 text-xs">
+                                    {{ card.card.claimed_at }}<template v-if="card.card.claimed_by"> · by {{ card.card.claimed_by }}</template>. This QR can't be used again.
+                                </p>
+                                <p v-if="card.progress.claimable_card" class="mt-2 text-xs font-semibold">
+                                    Card #{{ card.progress.claimable_card }} is complete — ask the customer to refresh their stamp card for its new QR.
+                                </p>
+                            </div>
+                            <div v-else-if="card.card.state === 'ready'" class="space-y-2">
+                                <p class="text-center text-sm">Card #{{ card.card.number }} complete — give <b>{{ card.event.reward_description || 'the reward' }}</b>.</p>
                                 <button type="button" :disabled="phase === 'approving'"
                                     class="flex w-full items-center justify-center gap-2 rounded-xl bg-green-600 px-4 py-4 text-lg font-black text-white shadow-lg shadow-green-600/30 transition hover:bg-green-700 active:scale-[0.99] disabled:opacity-60"
                                     @click="approve">
@@ -357,10 +373,10 @@ const accent = () => promoAccent(card.value?.event.accent_color)
                                     <CheckCircle2 v-else class="h-5 w-5" />
                                     {{ phase === 'approving' ? 'Approving…' : 'Approve reward' }}
                                 </button>
-                                <p v-if="card.progress.rewards_available > 1" class="text-center text-xs text-muted-foreground">{{ card.progress.rewards_available }} rewards available — each approval gives one.</p>
+                                <p v-if="card.progress.rewards_available > 1" class="text-center text-xs text-muted-foreground">{{ card.progress.rewards_available - 1 }} more full card{{ card.progress.rewards_available > 2 ? 's' : '' }} after this — each has its own QR.</p>
                             </div>
-                            <div v-else class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
-                                No reward to give yet — card is at {{ card.progress.next_card_stamps }} / {{ card.progress.stamps_required }} stamps.
+                            <div v-else class="rounded-xl border border-amber-300/60 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
+                                Card #{{ card.card.number }} isn't complete yet — {{ card.progress.next_card_stamps }} / {{ card.progress.stamps_required }} stamps.
                             </div>
                         </template>
 

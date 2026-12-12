@@ -105,24 +105,47 @@ class PromoRedemptionTest extends TestCase
                 ->where('cards.0.redemptions.0.card_number', 1));
     }
 
-    public function test_two_full_cards_give_exactly_two_rewards(): void
+    public function test_each_card_has_its_own_qr_that_dies_once_claimed(): void
     {
-        $this->giveStamps(25);
-        $url = $this->qrUrl();
+        $this->giveStamps(25); // card #1 and #2 full, 5 stamps on card #3
 
-        $this->actingAs($this->cashier)->post($url);
-        $this->actingAs($this->cashier)->post($url);
-        $this->actingAs($this->cashier)->post($url)->assertSessionHas('promo_redeem.ok', false);
+        $card1 = $this->qrUrl();
+        $this->assertStringContainsString("-{$this->customer->id}-1-", $card1);
+        $this->actingAs($this->cashier)->post($card1)->assertSessionHas('promo_redeem.ok', true);
+
+        // Card #1's QR is now dead — even though card #2 is also full
+        $this->actingAs($this->cashier)->post($card1)
+            ->assertSessionHas('promo_redeem.ok', false)
+            ->assertSessionHas('promo_redeem.message', "Card #1's reward was already claimed. This QR can't be used again.");
+        $this->actingAs($this->cashier)->get($card1)
+            ->assertInertia(fn ($page) => $page->where('card.state', 'claimed')->where('card.number', 1)->where('progress.claimable_card', 2));
+
+        // The customer's card now shows a new QR for card #2
+        $card2 = $this->qrUrl();
+        $this->assertNotSame($card1, $card2);
+        $this->assertStringContainsString("-{$this->customer->id}-2-", $card2);
+        $this->actingAs($this->cashier)->post($card2)->assertSessionHas('promo_redeem.ok', true);
+        $this->actingAs($this->cashier)->post($card2)->assertSessionHas('promo_redeem.ok', false);
 
         $this->assertSame([1, 2], PromoRedemption::orderBy('card_number')->pluck('card_number')->all());
+
+        // Card #3 is being filled: no QR until it's full
+        $this->actingAs($this->customer, 'customer')->get(route('customer.dashboard'))
+            ->assertInertia(fn ($page) => $page
+                ->where('cards.0.progress.card_number', 3)
+                ->where('cards.0.progress.current_card', 5)
+                ->where('cards.0.redeem_url', null));
     }
 
     public function test_incomplete_card_cannot_be_redeemed(): void
     {
         $this->giveStamps(9);
-        $url = $this->qrUrl();
+        $url = "/promos/redeem/{$this->event->id}/{$this->customer->id}?code="
+            .\App\Support\PromoRedeemCode::make($this->event->id, $this->customer->id, 1);
 
-        $this->actingAs($this->cashier)->post($url)->assertSessionHas('promo_redeem.ok', false);
+        $this->actingAs($this->cashier)->post($url)
+            ->assertSessionHas('promo_redeem.ok', false)
+            ->assertSessionHas('promo_redeem.message', "Card #1 isn't complete yet.");
         $this->assertSame(0, PromoRedemption::count());
     }
 
@@ -163,7 +186,9 @@ class PromoRedemptionTest extends TestCase
             ->assertInertia(fn ($page) => $page
                 ->where('cards.0.progress.rewards_available', 0)
                 ->where('cards.0.progress.current_card', 3)
-                ->has('cards.0.redeem_url'));
+                ->where('cards.0.progress.card_number', 1)
+                ->where('cards.0.redeem_url', null)
+                ->where('cards.0.redeem_code', null));
     }
 
     public function test_admin_sees_each_customers_card_status_and_history(): void
@@ -211,7 +236,7 @@ class PromoRedemptionTest extends TestCase
     {
         $this->giveStamps(10);
         $link = $this->qrUrl();
-        $code = \App\Support\PromoRedeemCode::make($this->event->id, $this->customer->id);
+        $code = \App\Support\PromoRedeemCode::make($this->event->id, $this->customer->id, 1);
 
         $this->actingAs($this->cashier)->get('/promos/scan')->assertOk()
             ->assertInertia(fn ($page) => $page->component('PromoScanPage'));
@@ -228,20 +253,23 @@ class PromoRedemptionTest extends TestCase
             ->assertOk()->assertJsonPath('ok', true)->assertJsonPath('data.progress.rewards_available', 0);
         $this->assertSame($this->cashier->id, PromoRedemption::sole()->redeemed_by);
 
-        // Second approval is refused
+        // Second approval is refused; looking it up again shows it's used up
         $this->actingAs($this->cashier)->postJson('/promos/redeem/approve', ['code' => $code])
-            ->assertStatus(409)->assertJsonPath('ok', false);
+            ->assertStatus(409)->assertJsonPath('ok', false)->assertJsonPath('data.card.state', 'claimed');
+        $this->actingAs($this->cashier)->postJson('/promos/redeem/lookup', ['code' => $code])
+            ->assertOk()->assertJsonPath('data.card.state', 'claimed')->assertJsonPath('data.card.claimed_by', $this->cashier->name);
         $this->assertSame(1, PromoRedemption::count());
     }
 
     public function test_scanner_rejects_bad_codes_and_non_cashiers(): void
     {
         $this->giveStamps(10);
-        $code = \App\Support\PromoRedeemCode::make($this->event->id, $this->customer->id);
+        $code = \App\Support\PromoRedeemCode::make($this->event->id, $this->customer->id, 1);
         $other = Customer::create(['name' => 'Bea', 'email' => 'bea@example.com', 'password' => 'secret-pass']);
-        $forged = "{$this->event->id}-{$other->id}-".substr($code, -8);
+        $forged = "{$this->event->id}-{$other->id}-1-".substr($code, -8);
+        $otherCard = "{$this->event->id}-{$this->customer->id}-2-".substr($code, -8);
 
-        foreach (['hello', $forged, 'https://evil.example/promos/redeem/1/1?code='.$code] as $bad) {
+        foreach (['hello', $forged, $otherCard, 'https://evil.example/promos/redeem/1/1?code='.$code] as $bad) {
             $this->actingAs($this->cashier)->postJson('/promos/redeem/lookup', ['code' => $bad])->assertStatus(422);
         }
 
@@ -251,15 +279,16 @@ class PromoRedemptionTest extends TestCase
         $this->assertSame(0, PromoRedemption::count());
     }
 
-    public function test_older_signed_qr_links_still_work(): void
+    public function test_old_style_qrs_without_a_card_number_are_refused(): void
     {
         $this->giveStamps(10);
-        $old = \Illuminate\Support\Facades\URL::signedRoute(
+        $signed = \Illuminate\Support\Facades\URL::signedRoute(
             'promos.redeem.show', ['promoEvent' => $this->event->id, 'customer' => $this->customer->id], absolute: false,
         );
 
-        $this->actingAs($this->cashier)->get($old)->assertOk()
-            ->assertInertia(fn ($page) => $page->where('invalid', false)->where('progress.rewards_available', 1));
-        $this->actingAs($this->cashier)->postJson('/promos/redeem/lookup', ['code' => url($old)])->assertOk();
+        $this->actingAs($this->cashier)->get($signed)->assertInertia(fn ($page) => $page->where('invalid', true));
+        foreach ([url($signed), "{$this->event->id}-{$this->customer->id}-ABCDEFGH"] as $old) {
+            $this->actingAs($this->cashier)->postJson('/promos/redeem/lookup', ['code' => $old])->assertStatus(422);
+        }
     }
 }

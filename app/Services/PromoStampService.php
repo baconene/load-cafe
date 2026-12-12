@@ -236,9 +236,14 @@ class PromoStampService
             'rewards_unlocked'  => $unlocked,
             'rewards_redeemed'  => $redeemed,
             'rewards_available' => $available,
-            // Stamps on the card being filled now (a full card stays full until claimed)
+            // Stamps on the card shown now (a full card stays full until claimed)
             'current_card'      => $available > 0 ? $required : $totalStamps % $required,
             'next_card_stamps'  => $totalStamps % $required,
+            // Card numbers: stamps beyond a full card start the next card.
+            // card_number = the card on screen (the full one waiting, or the one being filled)
+            'card_number'       => $available > 0 ? $redeemed + 1 : $unlocked + 1,
+            // The card whose reward can be approved next (null if none is complete)
+            'claimable_card'    => $available > 0 ? $redeemed + 1 : null,
         ];
     }
 
@@ -257,7 +262,7 @@ class PromoStampService
      *
      * @return array{ok: bool, message: string, redemption: ?PromoRedemption}
      */
-    public function redeem(PromoEvent $event, Customer $customer, ?User $cashier, ?CarbonInterface $now = null): array
+    public function redeem(PromoEvent $event, Customer $customer, ?User $cashier, ?CarbonInterface $now = null, ?int $cardNumber = null): array
     {
         $now ??= now();
 
@@ -266,11 +271,22 @@ class PromoStampService
         }
 
         try {
-            return DB::transaction(function () use ($event, $customer, $cashier, $now) {
+            return DB::transaction(function () use ($event, $customer, $cashier, $now, $cardNumber) {
                 // Serialise redemptions for this customer so a double tap can't give two rewards.
                 Customer::whereKey($customer->id)->lockForUpdate()->first();
 
                 $progress = $this->customerProgress($event, $customer);
+
+                // A QR belongs to one card: once that card's reward is given, it's done.
+                if ($cardNumber !== null) {
+                    if ($cardNumber <= $progress['rewards_redeemed']) {
+                        return ['ok' => false, 'message' => "Card #{$cardNumber}'s reward was already claimed. This QR can't be used again.", 'redemption' => null];
+                    }
+                    if ($cardNumber !== $progress['claimable_card']) {
+                        return ['ok' => false, 'message' => "Card #{$cardNumber} isn't complete yet.", 'redemption' => null];
+                    }
+                }
+
                 if ($progress['rewards_available'] < 1) {
                     return ['ok' => false, 'message' => 'No reward available — this card is not complete yet or was already claimed.', 'redemption' => null];
                 }

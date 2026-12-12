@@ -13,6 +13,7 @@ interface Progress {
     total_stamps: number; stamps_required: number
     rewards_unlocked: number; rewards_redeemed: number; rewards_available: number
     current_card: number; next_card_stamps: number
+    card_number: number; claimable_card: number | null
 }
 interface Card {
     id: number; name: string; type: 'stamp_card' | 'discount' | 'event'
@@ -87,13 +88,20 @@ const qr = ref<Record<number, string>>({})
 const bigQr = ref<Card | null>(null)
 const justClaimed = ref<Record<number, boolean>>({})
 
+// One QR per completed card: when a card is claimed, the next card's QR replaces it.
+const qrFor = ref<Record<number, string>>({})
 async function renderQrs() {
     for (const c of props.cards) {
-        if (c.redeem_url && c.progress && c.progress.rewards_available > 0 && !qr.value[c.id]) {
-            qr.value[c.id] = await QRCode.toDataURL(c.redeem_url, {
-                width: 640, margin: 1, errorCorrectionLevel: 'M', color: { dark: '#19120f', light: '#ffffff' },
-            })
+        if (!c.redeem_url) {
+            delete qr.value[c.id]
+            delete qrFor.value[c.id]
+            continue
         }
+        if (qrFor.value[c.id] === c.redeem_url) continue
+        qr.value[c.id] = await QRCode.toDataURL(c.redeem_url, {
+            width: 640, margin: 1, errorCorrectionLevel: 'M', color: { dark: '#19120f', light: '#ffffff' },
+        })
+        qrFor.value[c.id] = c.redeem_url
     }
 }
 
@@ -119,7 +127,6 @@ watch(() => props.cards, (now, before) => {
         const prev = before?.find((b) => b.id === c.id)
         if (prev?.progress && c.progress && c.progress.rewards_redeemed > prev.progress.rewards_redeemed) {
             justClaimed.value[c.id] = true
-            delete qr.value[c.id]
             if (bigQr.value?.id === c.id) bigQr.value = null
             setTimeout(() => (justClaimed.value[c.id] = false), 6000)
         }
@@ -273,7 +280,10 @@ const confetti = Array.from({ length: 26 }, (_, i) => ({
                                 <b v-if="c.progress.rewards_available">Card complete!</b>
                                 <template v-else><b class="text-lg">{{ toGo(c.progress) }}</b> more to go</template>
                             </p>
-                            <p class="text-xs font-bold tabular-nums text-[#7a5f4a]">{{ c.progress.current_card }} / {{ c.progress.stamps_required }}</p>
+                            <p class="text-xs font-bold tabular-nums text-[#7a5f4a]">
+                                <span class="mr-1.5 rounded-full bg-[var(--acc-soft)] px-2 py-0.5 text-[10px] uppercase tracking-wider text-[#2c2019]">Card #{{ c.progress.card_number }}</span>
+                                {{ c.progress.current_card }} / {{ c.progress.stamps_required }}
+                            </p>
                         </div>
                         <div class="lc-track"><div class="lc-fill" :style="{ width: `${(c.progress.current_card / c.progress.stamps_required) * 100}%` }" /></div>
                         <p v-if="c.reward_description" class="flex items-center gap-1.5 text-xs text-[#7a5f4a]">
@@ -290,7 +300,7 @@ const confetti = Array.from({ length: 26 }, (_, i) => ({
                                 <Sparkles class="h-3.5 w-3.5" />
                             </p>
                             <p class="lc-serif mt-2 text-2xl text-[#fff9ed]">{{ c.reward_description || 'Your reward' }}</p>
-                            <p class="mt-1 text-xs text-[#b4a392]">Show this to the cashier to claim it.</p>
+                            <p class="mt-1 text-xs text-[#b4a392]">Card #{{ c.progress.claimable_card }} · show this to the cashier to claim it.</p>
                             <button type="button" class="lc-qr" aria-label="Enlarge QR code" @click="bigQr = c">
                                 <img v-if="qr[c.id]" :src="qr[c.id]" alt="Reward QR code for the cashier" class="h-full w-full" />
                                 <span v-else class="grid h-full w-full place-items-center text-[#19120f]/40"><Coffee class="h-10 w-10 animate-pulse" /></span>
@@ -313,7 +323,9 @@ const confetti = Array.from({ length: 26 }, (_, i) => ({
                             <CheckCircle2 class="h-6 w-6 shrink-0" />
                             <div>
                                 <p class="font-extrabold">Reward claimed — enjoy!</p>
-                                <p class="text-xs opacity-80">Your next card has started.</p>
+                                <p class="text-xs opacity-80">
+                                    {{ c.progress.rewards_available ? `Card #${c.progress.claimable_card} is also ready — new QR below.` : `Card #${c.progress.card_number} has started.` }}
+                                </p>
                             </div>
                         </div>
                     </Transition>
@@ -371,7 +383,7 @@ const confetti = Array.from({ length: 26 }, (_, i) => ({
                     </div>
                     <img v-if="qr[bigQr.id]" :src="qr[bigQr.id]" alt="Reward QR code for the cashier" class="mx-auto mt-2 w-full" />
                     <p class="lc-serif mt-2 text-2xl">{{ bigQr.reward_description || 'Your reward' }}</p>
-                    <p class="mt-1 text-xs text-[#7a5f4a]">{{ bigQr.name }} · {{ customer.name }}</p>
+                    <p class="mt-1 text-xs text-[#7a5f4a]">{{ bigQr.name }} · Card #{{ bigQr.progress?.claimable_card }} · {{ customer.name }}</p>
                     <p v-if="bigQr.redeem_code" class="mt-3 inline-block rounded-lg bg-[#f6ecdf] px-3 py-1.5 font-mono text-base font-bold tracking-[0.14em]">{{ bigQr.redeem_code }}</p>
                     <p class="mt-3 text-[11px] text-[#9b8574]">Tip: turn up your screen brightness if it doesn't scan.</p>
                 </div>

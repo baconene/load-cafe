@@ -177,6 +177,7 @@ type CustomerStatus = 'reward_ready' | 'claimed' | 'in_progress'
 interface Progress {
     total_stamps: number; stamps_required: number; rewards_unlocked: number
     rewards_redeemed: number; rewards_available: number; current_card: number; next_card_stamps: number
+    card_number: number; claimable_card: number | null
 }
 interface PromoCustomer {
     id: number; name: string; email: string; phone: string | null; receipts: number
@@ -610,7 +611,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                                                 <p class="text-xs text-[#68665f] truncate">{{ c.email }}<template v-if="c.phone"> · {{ c.phone }}</template></p>
                                                 <div class="mt-2 flex items-center gap-2">
                                                     <div class="pa-bar flex-1"><div :style="{ width: `${Math.min(100, (c.progress.current_card / c.progress.stamps_required) * 100)}%` }" /></div>
-                                                    <span class="text-xs font-bold tabular-nums">{{ c.progress.current_card }}/{{ c.progress.stamps_required }}</span>
+                                                    <span class="text-xs font-bold tabular-nums"><span class="mr-1 text-[10px] font-extrabold uppercase text-[#68665f]">Card #{{ c.progress.card_number }}</span>{{ c.progress.current_card }}/{{ c.progress.stamps_required }}</span>
                                                 </div>
                                                 <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[#68665f]">
                                                     <span>{{ c.progress.total_stamps }} stamps</span>

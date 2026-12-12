@@ -16,10 +16,12 @@ interface Progress {
     total_stamps: number; stamps_required: number
     rewards_unlocked: number; rewards_redeemed: number; rewards_available: number
     current_card: number; next_card_stamps: number
+    card_number: number; claimable_card: number | null
 }
 
 const props = defineProps<{
     invalid?: boolean
+    card?: { number: number; state: 'ready' | 'claimed' | 'not_ready'; claimed_at: string | null; claimed_by: string | null }
     event?: { id: number; name: string; reward_description: string | null; accent_color: string | null; status: string; is_stamp_card: boolean }
     customer?: { name: string; email: string; phone: string | null }
     progress?: Progress
@@ -68,7 +70,10 @@ function markClaimed() {
 
             <div class="rounded-xl border bg-card shadow-sm overflow-hidden">
                 <div class="p-4 text-white" :style="{ background: `linear-gradient(135deg, ${accent}, ${accent}cc)` }">
-                    <p class="text-[11px] font-bold uppercase tracking-wider opacity-90">Stamp card</p>
+                    <div class="flex items-center justify-between gap-2">
+                        <p class="text-[11px] font-bold uppercase tracking-wider opacity-90">Stamp card</p>
+                        <span v-if="card" class="rounded-full bg-white/25 px-2.5 py-0.5 text-xs font-black">Card #{{ card.number }}</span>
+                    </div>
                     <p class="text-xl font-black leading-tight">{{ event.name }}</p>
                 </div>
 
@@ -100,9 +105,14 @@ function markClaimed() {
                     </div>
 
                     <template v-if="event.is_stamp_card">
-                        <div v-if="progress.rewards_available > 0" class="space-y-2">
+                        <div v-if="card?.state === 'claimed'" class="rounded-lg border border-red-400/60 bg-red-500/10 p-3 text-sm text-red-500" role="alert">
+                            <p class="font-bold">Card #{{ card.number }}'s reward was already claimed.</p>
+                            <p class="mt-0.5 text-xs">{{ card.claimed_at }}<template v-if="card.claimed_by"> · by {{ card.claimed_by }}</template>. This QR can't be used again.</p>
+                            <p v-if="progress.claimable_card" class="mt-2 text-xs font-semibold">Card #{{ progress.claimable_card }} is complete — ask the customer to refresh their stamp card for its new QR.</p>
+                        </div>
+                        <div v-else-if="card?.state === 'ready'" class="space-y-2">
                             <p class="text-sm text-center">
-                                Card complete — give <b>{{ event.reward_description || 'the reward' }}</b>, then mark it claimed.
+                                Card #{{ card.number }} complete — give <b>{{ event.reward_description || 'the reward' }}</b>, then mark it claimed.
                             </p>
                             <button
                                 type="button"
@@ -113,12 +123,10 @@ function markClaimed() {
                                 <CheckCircle2 class="h-5 w-5" />
                                 {{ form.processing ? 'Saving…' : 'Mark reward as claimed' }}
                             </button>
-                            <p v-if="progress.rewards_available > 1" class="text-xs text-center text-muted-foreground">
-                                {{ progress.rewards_available }} rewards available — each tap claims one.
-                            </p>
+
                         </div>
                         <div v-else class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
-                            No reward to give. Card is at {{ progress.next_card_stamps }} / {{ progress.stamps_required }} stamps.
+                            Card #{{ card?.number }} isn't complete yet — {{ progress.next_card_stamps }} / {{ progress.stamps_required }} stamps.
                         </div>
                     </template>
                     <p v-else class="text-sm text-muted-foreground">This promo has no stamp-card reward.</p>
