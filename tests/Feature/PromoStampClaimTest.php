@@ -118,6 +118,10 @@ class PromoStampClaimTest extends TestCase
         $this->assertSame(1, PromoClaim::count());
         $this->assertSame(1, PromoStamp::count());
         $this->assertSame(0, PromoStamp::where('customer_id', $other->id)->count());
+
+        // The receipt itself never says it was claimed
+        $this->actingAs($other, 'customer')->get(route('public.orders.show', $order->public_token))
+            ->assertInertia(fn ($page) => $page->where('promo.result', null)->where('promo.events', []));
     }
 
     public function test_unpaid_cancelled_and_out_of_period_orders_earn_nothing(): void
@@ -158,12 +162,18 @@ class PromoStampClaimTest extends TestCase
         $this->assertAuthenticated('customer');
         $this->assertSame(2, PromoStamp::count());
 
-        // Receipt page shows the claim as done for this customer
+        // Right after claiming, this device sees the stamps it just got…
         $this->get(route('public.orders.show', $order->public_token))
             ->assertInertia(fn ($page) => $page
                 ->component('PublicOrderPage')
-                ->where('promo.events.0.claimed_by_you', true)
-                ->where('promo.events.0.claimed_count', 2));
+                ->where('promo.result.claimed.0.stamps', 2)
+                ->where('promo.events', []));
+
+        // …and afterwards (any device) it is just a normal receipt: nothing about the claim.
+        $this->get(route('public.orders.show', $order->public_token))
+            ->assertInertia(fn ($page) => $page
+                ->where('promo.result', null)
+                ->where('promo.events', []));
     }
 
     public function test_receipt_shows_login_prompt_data_for_guests(): void
@@ -175,7 +185,7 @@ class PromoStampClaimTest extends TestCase
                 ->where('promo.customer', null)
                 ->where('promo.events.0.name', 'Holiday Brew Stamp Card')
                 ->where('promo.events.0.stamps', 3)
-                ->where('promo.events.0.claimed', false));
+                ->missing('promo.events.0.claimed'));
     }
 
     public function test_registration_creates_a_customer_only_and_claims_the_receipt(): void

@@ -24,23 +24,24 @@ class PublicOrderController extends Controller
         $customer = Auth::guard('customer')->user();
 
         return Inertia::render('PublicOrderPage', [
+            // A claimed receipt reads as a normal receipt: claimed promos are left
+            // out entirely. Only promos this receipt can still earn are sent.
             'promo' => [
                 'token'        => $order->public_token,
-                'customer'     => $customer ? ['name' => $customer->name, 'email' => $customer->email] : null,
+                'customer'     => $customer ? ['name' => $customer->name] : null,
                 'block_reason' => $stamps->orderBlockReason($order),
-                'result'       => session('promo_claim'),
-                'events'       => $stamps->eligibilityFor($order, $customer)->map(fn ($row) => [
-                    'id'                 => $row['event']->id,
-                    'name'               => $row['event']->name,
-                    'reward_description' => $row['event']->reward_description,
-                    'stamps_required'    => $row['event']->stamps_required,
-                    'ends_at'            => $row['event']->ends_at->setTimezone('Asia/Manila')->format('M d, Y'),
-                    'accent_color'       => $row['event']->accent_color,
-                    'stamps'             => $row['stamps'],
-                    'claimed'            => $row['claimed'],
-                    'claimed_by_you'     => $row['claimed_by_you'],
-                    'claimed_count'      => $row['claimed_count'],
-                ])->values(),
+                'result'       => $this->claimResult(session('promo_claim')),
+                'events'       => $stamps->eligibilityFor($order, $customer)
+                    ->reject(fn ($row) => $row['claimed'])
+                    ->map(fn ($row) => [
+                        'id'                 => $row['event']->id,
+                        'name'               => $row['event']->name,
+                        'reward_description' => $row['event']->reward_description,
+                        'stamps_required'    => $row['event']->stamps_required,
+                        'ends_at'            => $row['event']->ends_at->setTimezone('Asia/Manila')->format('M d, Y'),
+                        'accent_color'       => $row['event']->accent_color,
+                        'stamps'             => $row['stamps'],
+                    ])->values(),
             ],
 
             'order' => [
@@ -74,5 +75,24 @@ class PublicOrderController extends Controller
                 ] : null,
             ],
         ]);
+    }
+
+    /**
+     * Only the outcome of a claim just made on this device: stamps added, or a
+     * problem such as an unpaid order. "Already claimed" is never shown.
+     */
+    private function claimResult(?array $result): ?array
+    {
+        if (! $result) {
+            return null;
+        }
+        if (! empty($result['claimed'])) {
+            return ['claimed' => $result['claimed'], 'error' => null];
+        }
+        if (! empty($result['error'])) {
+            return ['claimed' => [], 'error' => $result['error']];
+        }
+
+        return null;
     }
 }
