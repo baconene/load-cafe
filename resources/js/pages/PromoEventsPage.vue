@@ -27,6 +27,7 @@ interface PromoEvent {
     stamps_required: number | null; reward_description: string | null
     eligible_category_ids: number[]; max_stamps_per_order: number | null
     reward_product_ids: number[]; reward_cash_amount: number | null
+    reward_discount_percent: number; reward_discount_cap: number | null
     accent_color: string | null; is_active: boolean; status: string
     claims_count: number; stamps_count: number; customers_count?: number; redemptions_count: number
 }
@@ -118,6 +119,7 @@ const blank = () => ({
     stamps_required: 10 as number | null, reward_description: '',
     eligible_category_ids: [] as number[], max_stamps_per_order: null as number | null,
     reward_product_ids: [] as number[], reward_cash_amount: null as number | null,
+    reward_discount_percent: 100 as number, reward_discount_cap: null as number | null,
     accent_color: '#cf9a65', is_active: true,
 })
 const form = reactive(blank())
@@ -179,6 +181,19 @@ const rewardLines = computed<PickedLine[]>({
     set: (lines) => { form.reward_product_ids = lines.map((l) => l.product_id) },
 })
 const productName = (id: number) => props.products.find((p) => p.id === id)?.name ?? 'Product'
+const coverageLabel = (pct: number | null | undefined, cap: number | null | undefined) => {
+    const p = pct ?? 100
+    if (cap != null) return `${p}% covered, up to ₱${Number(cap).toLocaleString('en-PH')}`
+    return p === 100 ? 'Free (100% covered)' : `${p}% off`
+}
+const coverageExample = computed(() => {
+    const price = 250
+    const pct = Math.max(0, Math.min(100, form.reward_discount_percent ?? 100))
+    let d = (price * pct) / 100
+    if (form.reward_discount_cap != null && (form.reward_discount_cap as unknown) !== '') d = Math.min(d, Number(form.reward_discount_cap))
+    const pays = Math.max(0, price - d)
+    return `e.g. a ₱${price} order → ₱${d.toFixed(0)} off, customer pays ${pays > 0 ? `₱${pays.toFixed(0)}` : 'nothing'}`
+})
 const previewAccent = computed(() => promoAccent(form.accent_color))
 const previewFilled = computed(() => Math.min(form.stamps_required ?? 10, Math.max(1, Math.round((form.stamps_required ?? 10) * 0.4))))
 
@@ -195,7 +210,7 @@ interface PromoCustomer {
 }
 interface CustomerDetail {
     receipts: { order_id: number; stamps: number; claimed_at: string }[]
-    rewards: { card_number: number; reward: string | null; items: { name: string; quantity: number }[]; cash: number; cashier: string | null; redeemed_at: string }[]
+    rewards: { card_number: number; reward: string | null; items: { name: string; quantity: number }[]; cash: number; order_id: number | null; cashier: string | null; redeemed_at: string }[]
 }
 
 const detailFor = ref<PromoEvent | null>(null)
@@ -402,6 +417,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                             <span v-if="e.reward_product_ids?.length || e.reward_cash_amount" class="block text-[11px] text-[#777268]">
                                 Gives: {{ [...(e.reward_product_ids ?? []).map(productName), ...(e.reward_cash_amount ? [`₱${e.reward_cash_amount} cash`] : [])].join(', ') }}
                             </span>
+                            <span class="block text-[11px] text-[#777268]">Reward orders: {{ coverageLabel(e.reward_discount_percent, e.reward_discount_cap) }}</span>
                         </span>
                     </p>
                     <p v-else-if="e.description" class="pa-reward line-clamp-2">{{ e.description }}</p>
@@ -520,6 +536,25 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                             <div class="pa-field">
                                 <label>Default reward products <span class="normal-case tracking-normal font-normal text-[#777268]">(pre-filled for the cashier, who can change them)</span></label>
                                 <ProductPicker v-model="rewardLines" :products="products" :with-quantity="false" input-id="default-reward-products" placeholder="Search products…" />
+                            </div>
+                            <div class="pa-field">
+                                <label>Reward order discount <span class="normal-case tracking-normal font-normal text-[#777268]">(product rewards become an order with this discount)</span></label>
+                                <div class="grid grid-cols-2 gap-3">
+                                    <div class="pa-money">
+                                        <input v-model.number="form.reward_discount_percent" type="number" min="0" max="100" step="1" aria-label="Discount percent" />
+                                        <span>% off</span>
+                                    </div>
+                                    <div class="pa-money">
+                                        <span>up to ₱</span>
+                                        <input v-model.number="form.reward_discount_cap" type="number" min="0" step="0.01" placeholder="No cap" aria-label="Discount cap in pesos" />
+                                    </div>
+                                </div>
+                                <div class="flex flex-wrap gap-1.5">
+                                    <button type="button" :class="['pa-chip', form.reward_discount_percent === 100 && form.reward_discount_cap == null && 'is-on']" @click="form.reward_discount_percent = 100; form.reward_discount_cap = null">Free (100%)</button>
+                                    <button type="button" :class="['pa-chip', form.reward_discount_percent === 50 && form.reward_discount_cap == null && 'is-on']" @click="form.reward_discount_percent = 50; form.reward_discount_cap = null">50% off</button>
+                                    <button type="button" :class="['pa-chip', form.reward_discount_percent === 100 && form.reward_discount_cap === 150 && 'is-on']" @click="form.reward_discount_percent = 100; form.reward_discount_cap = 150">Free up to ₱150</button>
+                                </div>
+                                <p class="text-[11px] text-[#777268]">{{ coverageLabel(form.reward_discount_percent, form.reward_discount_cap) }} · {{ coverageExample }}</p>
                             </div>
                             <div class="pa-field">
                                 <label>Default cash reward <span class="normal-case tracking-normal font-normal text-[#777268]">(optional · logged as an expense)</span></label>
@@ -665,6 +700,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                                                             <div class="min-w-0">
                                                                 <p class="font-semibold">Card #{{ r.card_number }} reward claimed</p>
                                                                 <p v-if="r.reward" class="text-xs font-semibold text-[#2f7a4a]">{{ r.reward }}</p>
+                                                                <a v-if="r.order_id" :href="`/orders/${r.order_id}`" class="text-link text-xs" @click.stop>Order #{{ r.order_id }}</a>
                                                                 <p class="text-xs text-[#68665f]">by {{ r.cashier ?? '—' }} · {{ r.redeemed_at }}</p>
                                                             </div>
                                                         </div>
@@ -923,7 +959,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .pa-money { display: flex; align-items: center; gap: 8px; border: 1px solid #d4cdbf; border-radius: 8px; padding: 0 12px; background: #fff; transition: border-color 0.15s, box-shadow 0.15s; }
 .pa-money:focus-within { border-color: var(--rust); box-shadow: 0 0 0 3px rgba(173, 59, 25, 0.12); }
 .pa-money span { font-weight: 800; color: var(--pa-muted); }
-.pa-money input { border: 0 !important; box-shadow: none !important; padding-left: 0 !important; }
+.pa-money input { border: 0 !important; box-shadow: none !important; padding-left: 0 !important; padding-right: 0 !important; min-width: 0; }
+.pa-money span { white-space: nowrap; font-size: 12px; }
 .pa-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: 10px; background: #ebe4d7; }
 .pa-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 6px; border-radius: 7px; font-size: 12px; font-weight: 700; color: var(--pa-muted); transition: all 0.15s; }
 .pa-seg button:hover { color: var(--ink); }

@@ -109,6 +109,7 @@ class PromoRedeemController extends Controller
             'items.*.quantity'   => ['required', 'integer', 'min:1', 'max:50'],
             'cash_amount'        => ['nullable', 'numeric', 'min:0', 'max:100000'],
             'notes'              => ['nullable', 'string', 'max:255'],
+            'order_type'         => ['nullable', 'in:dine_in,takeout'],
         ], [], ['items.*.product_id' => 'product', 'cash_amount' => 'cash amount']);
 
         $items = array_values($data['items'] ?? []);
@@ -120,7 +121,7 @@ class PromoRedeemController extends Controller
             ]);
         }
 
-        return ['items' => $items, 'cash' => $cash, 'notes' => $data['notes'] ?? null];
+        return ['items' => $items, 'cash' => $cash, 'notes' => $data['notes'] ?? null, 'order_type' => $data['order_type'] ?? 'dine_in'];
     }
 
     /** Active products for the searchable reward picker. */
@@ -188,7 +189,7 @@ class PromoRedeemController extends Controller
                 'state'      => $state,
                 'claimed_at' => $claimed?->redeemed_at->setTimezone($tz)->format('M d, Y h:i A'),
                 'claimed_by' => $claimed?->cashier?->name,
-                'reward'     => $claimed?->load('items')->rewardDetails(),
+                'reward'     => $claimed?->load(['items', 'order'])->rewardDetails(),
             ],
             'event' => [
                 'id'                 => $event->id,
@@ -199,6 +200,9 @@ class PromoRedeemController extends Controller
                 'is_stamp_card'      => $event->isStampCard(),
                 'reward_products'    => $event->rewardProducts(),
                 'reward_cash_amount' => $event->reward_cash_amount !== null ? (float) $event->reward_cash_amount : null,
+                // How much of a product reward the promo covers (the reward order's discount)
+                'reward_discount_percent' => (int) ($event->reward_discount_percent ?? 100),
+                'reward_discount_cap'     => $event->reward_discount_cap !== null ? (float) $event->reward_discount_cap : null,
             ],
             'customer' => [
                 'name'  => $customer->name,
@@ -206,7 +210,7 @@ class PromoRedeemController extends Controller
                 'phone' => $customer->phone,
             ],
             'progress'    => $progress,
-            'redemptions' => PromoRedemption::with(['cashier:id,name', 'items'])
+            'redemptions' => PromoRedemption::with(['cashier:id,name', 'items', 'order'])
                 ->where('promo_event_id', $event->id)
                 ->where('customer_id', $customer->id)
                 ->latest('redeemed_at')

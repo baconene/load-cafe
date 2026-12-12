@@ -151,7 +151,7 @@ class PromoEventController extends Controller
                     'stamps'     => $c->stamps_count,
                     'claimed_at' => $c->claimed_at->setTimezone($tz)->format('M d, Y h:i A'),
                 ]),
-            'rewards' => PromoRedemption::with(['cashier:id,name', 'items'])
+            'rewards' => PromoRedemption::with(['cashier:id,name', 'items', 'order'])
                 ->where('promo_event_id', $promoEvent->id)
                 ->where('customer_id', $customer->id)
                 ->latest('redeemed_at')
@@ -161,6 +161,7 @@ class PromoEventController extends Controller
                     'reward'      => $r->rewardSummary(),
                     'items'       => $r->rewardDetails()['items'],
                     'cash'        => (float) $r->cash_amount,
+                    'order_id'    => $r->order_id,
                     'cashier'     => $r->cashier?->name,
                     'redeemed_at' => $r->redeemed_at->setTimezone($tz)->format('M d, Y h:i A'),
                 ]),
@@ -185,6 +186,8 @@ class PromoEventController extends Controller
             'reward_product_ids'      => ['nullable', 'array', 'max:20'],
             'reward_product_ids.*'    => ['integer', 'exists:products,id'],
             'reward_cash_amount'      => ['nullable', 'numeric', 'min:0', 'max:100000'],
+            'reward_discount_percent' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'reward_discount_cap'     => ['nullable', 'numeric', 'min:0', 'max:100000'],
             'accent_color'            => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
             'is_active'               => ['boolean'],
         ]);
@@ -193,6 +196,8 @@ class PromoEventController extends Controller
         $data['eligible_category_ids'] = ! empty($data['eligible_category_ids']) ? array_values($data['eligible_category_ids']) : null;
         $data['reward_product_ids']    = ! empty($data['reward_product_ids']) ? array_values(array_unique(array_map('intval', $data['reward_product_ids']))) : null;
         $data['reward_cash_amount']    = isset($data['reward_cash_amount']) && (float) $data['reward_cash_amount'] > 0 ? $data['reward_cash_amount'] : null;
+        $data['reward_discount_percent'] = (int) ($data['reward_discount_percent'] ?? 100);
+        $data['reward_discount_cap']   = isset($data['reward_discount_cap']) && $data['reward_discount_cap'] !== '' ? $data['reward_discount_cap'] : null;
 
         return $data;
     }
@@ -228,6 +233,8 @@ class PromoEventController extends Controller
             'max_stamps_per_order'  => $e->max_stamps_per_order,
             'reward_product_ids'    => array_map('intval', $e->reward_product_ids ?? []),
             'reward_cash_amount'    => $e->reward_cash_amount !== null ? (float) $e->reward_cash_amount : null,
+            'reward_discount_percent' => (int) ($e->reward_discount_percent ?? 100),
+            'reward_discount_cap'   => $e->reward_discount_cap !== null ? (float) $e->reward_discount_cap : null,
             'accent_color'          => $e->accent_color,
             'is_active'             => $e->is_active,
             'status'                => $e->status(),

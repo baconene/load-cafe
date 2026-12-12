@@ -18,7 +18,7 @@ class PromoEvent extends Model
         'name', 'slug', 'type', 'description', 'terms',
         'starts_at', 'ends_at', 'claim_grace_days',
         'stamps_required', 'reward_description', 'eligible_category_ids', 'max_stamps_per_order',
-        'reward_product_ids', 'reward_cash_amount',
+        'reward_product_ids', 'reward_cash_amount', 'reward_discount_percent', 'reward_discount_cap',
         'accent_color', 'is_active',
     ];
 
@@ -28,6 +28,8 @@ class PromoEvent extends Model
         'eligible_category_ids' => 'array',
         'reward_product_ids'    => 'array',
         'reward_cash_amount'    => 'decimal:2',
+        'reward_discount_percent' => 'integer',
+        'reward_discount_cap'   => 'decimal:2',
         'is_active'             => 'boolean',
         'claim_grace_days'      => 'integer',
         'stamps_required'       => 'integer',
@@ -61,6 +63,21 @@ class PromoEvent extends Model
             ->sortBy(fn ($p) => array_search($p->id, $ids, true))
             ->map(fn ($p) => ['id' => $p->id, 'name' => $p->name, 'price' => (float) $p->price])
             ->values()->all();
+    }
+
+    /**
+     * Discount the promo gives on a reward order: discount % of the order
+     * (100 = free), limited by the optional peso cap.
+     */
+    public function rewardDiscountFor(float $subtotal): float
+    {
+        $pct      = max(0, min(100, (int) ($this->reward_discount_percent ?? 100)));
+        $discount = round($subtotal * $pct / 100, 2);
+        if ($this->reward_discount_cap !== null) {
+            $discount = min($discount, (float) $this->reward_discount_cap);
+        }
+
+        return max(0, min($subtotal, $discount));
     }
 
     public function isStampCard(): bool

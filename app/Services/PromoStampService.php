@@ -33,6 +33,8 @@ use Illuminate\Support\Facades\DB;
  */
 class PromoStampService
 {
+    public function __construct(private OrderService $orders) {}
+
     /**
      * Stamp-card events this order can count toward, with stamp count and claim state.
      *
@@ -42,6 +44,11 @@ class PromoStampService
     {
         $now ??= now();
         $order->loadMissing('items.product');
+
+        // An order created as a promo reward doesn't earn stamps itself.
+        if ($this->isRewardOrder($order)) {
+            return collect();
+        }
 
         return PromoEvent::query()
             ->started($now)
@@ -73,6 +80,9 @@ class PromoStampService
      */
     public function orderBlockReason(Order $order): ?string
     {
+        if ($this->isRewardOrder($order)) {
+            return 'This order is a promo reward, so it does not earn stamps.';
+        }
         if ($order->status === 'cancelled') {
             return 'This order was cancelled, so it does not earn stamps.';
         }
@@ -266,9 +276,11 @@ class PromoStampService
      * @return array{ok: bool, message: string, redemption: ?PromoRedemption}
      */
     /**
-     * @param  array{items?: array<int, array{product_id:int, quantity:int}>, cash?: float|int|string|null, notes?: ?string}  $reward
+     * @param  array{items?: array<int, array{product_id:int, quantity:int}>, cash?: float|int|string|null, notes?: ?string, order_type?: ?string}  $reward
      *         What was handed over: products (name/price saved as they are now) and/or cash.
-     *         Cash is logged as an expense (Cash tender) so it comes out of the drawer count.
+     *         Products become a real order (inventory, queue, kitchen) discounted by the
+     *         promo's settings (discount %, optional cap). Cash is logged as an expense
+     *         (Cash tender) so it comes out of the drawer count.
      */
     public function redeem(PromoEvent $event, Customer $customer, ?User $cashier, ?CarbonInterface $now = null, ?int $cardNumber = null, array $reward = []): array
     {
@@ -334,6 +346,10 @@ class PromoStampService
                             ]);
                         }
                     }
+
+                    // The products go through as a real order, discounted by the promo.
+                    $order = $this->createRewardOrder($event, $customer, $cardNo, $redemption, $qty, $products, $reward['order_type'] ?? 'dine_in');
+                    $redemption->update(['order_id' => $order->id]);
                 }
 
                 // Cash reward → expense, paid from the cash drawer
@@ -350,7 +366,7 @@ class PromoStampService
                     $redemption->update(['financial_transaction_id' => $expense->id]);
                 }
 
-                return ['ok' => true, 'message' => 'Reward marked as claimed.', 'redemption' => $redemption->load('items')];
+                return ['ok' => true, 'message' => 'Reward marked as claimed.', 'redemption' => $redemption->load(['items', 'order'])];
             });
         } catch (QueryException $e) {
             if ($this->isUniqueViolation($e)) {
@@ -358,6 +374,51 @@ class PromoStampService
             }
             throw $e;
         }
+    }
+
+    /**
+     * Order for a product reward: normal order flow (stock check + deduction, queue
+     * number, kitchen), the customer's name, a note saying it's a promo reward, and
+     * the promo discount. Fully covered → marked paid; otherwise the rest is
+     * collected in POS like any open order.
+     */
+    private function createRewardOrder(
+        PromoEvent $event, Customer $customer, int $cardNo, PromoRedemption $redemption,
+        array $qty, \Illuminate\Support\Collection $products, string $orderType,
+    ): Order {
+        $subtotal = 0.0;
+        $items    = [];
+        foreach ($qty as $id => $n) {
+            if ($product = $products->get($id)) {
+                $subtotal += (float) $product->price * $n;
+                $items[]   = ['product_id' => $product->id, 'quantity' => $n];
+            }
+        }
+
+        $discount = $event->rewardDiscountFor($subtotal);
+        $coverage = $event->reward_discount_cap !== null
+            ? "{$event->reward_discount_percent}% up to ₱".number_format((float) $event->reward_discount_cap, 2)
+            : "{$event->reward_discount_percent}%";
+
+        $order = $this->orders->createOrder([
+            'order_type'       => in_array($orderType, ['dine_in', 'takeout'], true) ? $orderType : 'dine_in',
+            'customer_name'    => $customer->name,
+            'customer_contact' => $customer->phone,
+            'discount_amount'  => $discount,
+            'items'            => $items,
+            'notes'            => "Promo reward: {$event->name} — card #{$cardNo} for {$customer->name} (reward #{$redemption->id}, {$coverage} covered)",
+        ])->fresh();
+
+        if ((float) $order->total_amount <= 0) {
+            $order->update(['payment_status' => 'paid']);
+        }
+
+        return $order->fresh();
+    }
+
+    private function isRewardOrder(Order $order): bool
+    {
+        return PromoRedemption::where('order_id', $order->id)->exists();
     }
 
     private function isUniqueViolation(QueryException $e): bool

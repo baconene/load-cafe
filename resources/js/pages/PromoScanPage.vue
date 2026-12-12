@@ -26,13 +26,17 @@ interface Progress {
     current_card: number; next_card_stamps: number
     card_number: number; claimable_card: number | null
 }
-interface RewardDetails { items: { product_id: number | null; name: string; quantity: number; unit_price: number }[]; cash: number; summary: string; notes: string | null }
+interface RewardDetails {
+    items: { product_id: number | null; name: string; quantity: number; unit_price: number }[]; cash: number; summary: string; notes: string | null
+    order: { id: number; subtotal: number; discount: number; total: number; payment_status: string } | null
+}
 interface Card {
     code: string
     card: { number: number; state: 'ready' | 'claimed' | 'not_ready'; claimed_at: string | null; claimed_by: string | null; reward: RewardDetails | null }
     event: {
         id: number; name: string; reward_description: string | null; accent_color: string | null; status: string; is_stamp_card: boolean
         reward_products: { id: number; name: string; price: number }[]; reward_cash_amount: number | null
+        reward_discount_percent: number; reward_discount_cap: number | null
     }
     customer: { name: string; email: string; phone: string | null }
     progress: Progress
@@ -51,7 +55,8 @@ const manualCode = ref('')
 const showManual = ref(false)
 
 // What the cashier is giving for this card (pre-filled from the promo's defaults)
-const reward = ref<RewardValue>({ items: [], cash_amount: null, notes: '' })
+const reward = ref<RewardValue>({ items: [], cash_amount: null, notes: '', order_type: 'dine_in' })
+const approvedOrder = ref<RewardDetails['order']>(null)
 const rewardError = ref<string | null>(null)
 watch(reward, () => (rewardError.value = null), { deep: true })
 function prefillReward(c: Card) {
@@ -59,6 +64,7 @@ function prefillReward(c: Card) {
         items: c.event.reward_products.map((p) => ({ product_id: p.id, quantity: 1 })),
         cash_amount: c.event.reward_cash_amount,
         notes: '',
+        order_type: 'dine_in',
     }
     rewardError.value = null
 }
@@ -234,8 +240,10 @@ async function approve() {
             items: reward.value.items,
             cash_amount: reward.value.cash_amount,
             notes: reward.value.notes || null,
+            order_type: reward.value.order_type,
         })
         card.value = res.data.data
+        approvedOrder.value = card.value?.card.reward?.order ?? null
         approvedMessage.value = card.value?.card.reward?.summary || card.value?.event.reward_description || 'the reward'
         phase.value = 'done'
         navigator.vibrate?.([40, 60, 40])
@@ -255,6 +263,7 @@ function scanNext() {
     card.value = null
     error.value = null
     approvedMessage.value = null
+    approvedOrder.value = null
     manualCode.value = ''
     phase.value = 'scanning'
     startCamera()
@@ -355,6 +364,9 @@ const accent = () => promoAccent(card.value?.event.accent_color)
                     <CheckCircle2 class="h-12 w-12" />
                     <p class="text-xl font-black">Card #{{ card.card.number }} reward approved!</p>
                     <p class="text-sm">Hand over: <b>{{ approvedMessage }}</b></p>
+                    <a v-if="approvedOrder" :href="`/orders/${approvedOrder.id}`" class="mt-1 inline-flex items-center gap-1.5 rounded-full bg-white/60 px-3 py-1 text-xs font-bold text-green-900 hover:bg-white">
+                        Order #{{ approvedOrder.id }} · {{ approvedOrder.total > 0 ? `customer pays ₱${approvedOrder.total.toFixed(2)} — collect in POS` : 'free · paid' }}
+                    </a>
                     <p class="text-xs opacity-80">This QR is now used up.</p>
                 </div>
 
@@ -400,7 +412,8 @@ const accent = () => promoAccent(card.value?.event.accent_color)
                             </div>
                             <div v-else-if="card.card.state === 'ready'" class="space-y-3">
                                 <p class="text-center text-sm">Card #{{ card.card.number }} complete<template v-if="card.event.reward_description"> — <b>{{ card.event.reward_description }}</b></template>.</p>
-                                <RewardForm v-model="reward" :products="products" :error="rewardError" />
+                                <RewardForm v-model="reward" :products="products" :error="rewardError"
+                                    :discount-percent="card.event.reward_discount_percent" :discount-cap="card.event.reward_discount_cap" />
                                 <button type="button" :disabled="phase === 'approving'"
                                     class="flex w-full items-center justify-center gap-2 rounded-xl bg-green-600 px-4 py-4 text-lg font-black text-white shadow-lg shadow-green-600/30 transition hover:bg-green-700 active:scale-[0.99] disabled:opacity-60"
                                     @click="approve">
@@ -423,7 +436,10 @@ const accent = () => promoAccent(card.value?.event.accent_color)
                                         <span class="font-semibold">Card {{ r.card_number }} <span class="text-xs font-normal text-muted-foreground">· {{ r.cashier ?? '—' }}</span></span>
                                         <span class="text-xs text-muted-foreground shrink-0">{{ r.redeemed_at }}</span>
                                     </div>
-                                    <p class="mt-0.5 text-xs text-muted-foreground">{{ r.reward.summary }}</p>
+                                    <p class="mt-0.5 text-xs text-muted-foreground">
+                                        {{ r.reward.summary }}
+                                        <a v-if="r.reward.order" :href="`/orders/${r.reward.order.id}`" class="ml-1 font-semibold text-primary hover:underline">Order #{{ r.reward.order.id }}</a>
+                                    </p>
                                 </div>
                             </div>
                         </div>

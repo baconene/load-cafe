@@ -10,7 +10,7 @@ class PromoRedemption extends Model
     protected $fillable = [
         'promo_event_id', 'customer_id', 'redeemed_by',
         'card_number', 'stamps_used', 'reward_description', 'redeemed_at',
-        'cash_amount', 'financial_transaction_id', 'notes',
+        'cash_amount', 'financial_transaction_id', 'notes', 'order_id',
     ];
 
     protected $casts = [
@@ -33,6 +33,11 @@ class PromoRedemption extends Model
     public function items()
     {
         return $this->hasMany(PromoRedemptionItem::class);
+    }
+
+    public function order()
+    {
+        return $this->belongsTo(Order::class);
     }
 
     public function expense()
@@ -64,6 +69,13 @@ class PromoRedemption extends Model
             'cash'    => (float) $this->cash_amount,
             'summary' => $this->rewardSummary(),
             'notes'   => $this->notes,
+            'order'   => $this->order_id && $this->order ? [
+                'id'             => $this->order->id,
+                'subtotal'       => (float) $this->order->subtotal,
+                'discount'       => (float) $this->order->discount_amount,
+                'total'          => (float) $this->order->total_amount,
+                'payment_status' => $this->order->payment_status,
+            ] : null,
         ];
     }
 

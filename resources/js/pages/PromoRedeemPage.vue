@@ -22,7 +22,10 @@ interface Progress {
     card_number: number; claimable_card: number | null
 }
 
-interface RewardDetails { items: { product_id: number | null; name: string; quantity: number; unit_price: number }[]; cash: number; summary: string; notes: string | null }
+interface RewardDetails {
+    items: { product_id: number | null; name: string; quantity: number; unit_price: number }[]; cash: number; summary: string; notes: string | null
+    order: { id: number; subtotal: number; discount: number; total: number; payment_status: string } | null
+}
 
 const props = defineProps<{
     invalid?: boolean
@@ -30,6 +33,7 @@ const props = defineProps<{
     event?: {
         id: number; name: string; reward_description: string | null; accent_color: string | null; status: string; is_stamp_card: boolean
         reward_products: { id: number; name: string; price: number }[]; reward_cash_amount: number | null
+        reward_discount_percent: number; reward_discount_cap: number | null
     }
     customer?: { name: string; email: string; phone: string | null }
     progress?: Progress
@@ -44,9 +48,10 @@ const reward = ref<RewardValue>({
     items: (props.event?.reward_products ?? []).map((p) => ({ product_id: p.id, quantity: 1 })),
     cash_amount: props.event?.reward_cash_amount ?? null,
     notes: '',
+    order_type: 'dine_in',
 })
-const form = useForm<{ items: { product_id: number; quantity: number }[]; cash_amount: number | null; notes: string | null }>({
-    items: [], cash_amount: null, notes: null,
+const form = useForm<{ items: { product_id: number; quantity: number }[]; cash_amount: number | null; notes: string | null; order_type: string }>({
+    items: [], cash_amount: null, notes: null, order_type: 'dine_in',
 })
 const rewardError = computed(() =>
     (form.errors as Record<string, string>).reward
@@ -61,6 +66,7 @@ function markClaimed() {
     form.items = reward.value.items
     form.cash_amount = reward.value.cash_amount
     form.notes = reward.value.notes || null
+    form.order_type = reward.value.order_type
     form.post(props.redeemUrl, { preserveScroll: true })
 }
 </script>
@@ -92,7 +98,9 @@ function markClaimed() {
             >
                 <CheckCircle2 v-if="result.ok" class="h-5 w-5 shrink-0" />
                 <AlertCircle v-else class="h-5 w-5 shrink-0" />
-                <span>{{ result.message }}<template v-if="result.ok"> Hand over: {{ given }}.</template></span>
+                <span>{{ result.message }}<template v-if="result.ok"> Hand over: {{ given }}.<template v-if="card?.reward?.order">
+                    <a :href="`/orders/${card.reward.order.id}`" class="underline">Order #{{ card.reward.order.id }}</a>
+                    {{ card.reward.order.total > 0 ? `— customer pays ₱${card.reward.order.total.toFixed(2)}, collect in POS.` : '— free, marked paid.' }}</template></template></span>
             </div>
 
             <div class="rounded-xl border bg-card shadow-sm overflow-hidden">
@@ -134,7 +142,8 @@ function markClaimed() {
                     <template v-if="event.is_stamp_card">
                         <div v-if="card?.state === 'claimed'" class="rounded-lg border border-red-400/60 bg-red-500/10 p-3 text-sm text-red-500" role="alert">
                             <p class="font-bold">Card #{{ card.number }}'s reward was already claimed.</p>
-                            <p v-if="card.reward" class="mt-1 text-xs">Given: <b>{{ card.reward.summary }}</b></p>
+                            <p v-if="card.reward" class="mt-1 text-xs">Given: <b>{{ card.reward.summary }}</b>
+                                <a v-if="card.reward.order" :href="`/orders/${card.reward.order.id}`" class="ml-1 underline">Order #{{ card.reward.order.id }}</a></p>
                             <p class="mt-0.5 text-xs">{{ card.claimed_at }}<template v-if="card.claimed_by"> · by {{ card.claimed_by }}</template>. This QR can't be used again.</p>
                             <p v-if="progress.claimable_card" class="mt-2 text-xs font-semibold">Card #{{ progress.claimable_card }} is complete — ask the customer to refresh their stamp card for its new QR.</p>
                         </div>
@@ -142,7 +151,8 @@ function markClaimed() {
                             <p class="text-sm text-center">
                                 Card #{{ card.number }} complete<template v-if="event.reward_description"> — <b>{{ event.reward_description }}</b></template>. Record what you gave, then mark it claimed.
                             </p>
-                            <RewardForm v-model="reward" :products="products ?? []" :error="rewardError" />
+                            <RewardForm v-model="reward" :products="products ?? []" :error="rewardError"
+                                :discount-percent="event.reward_discount_percent" :discount-cap="event.reward_discount_cap" />
                             <button
                                 type="button"
                                 :disabled="form.processing"

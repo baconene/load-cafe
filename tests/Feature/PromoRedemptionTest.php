@@ -382,7 +382,7 @@ class PromoRedemptionTest extends TestCase
 
         $this->actingAs($this->cashier)->postJson('/promos/redeem/approve', $this->reward(['code' => $code]))->assertOk();
         $this->assertNull(PromoRedemption::sole()->financial_transaction_id);
-        $this->assertSame(0, \App\Models\FinancialTransaction::count());
+        $this->assertSame(0, \App\Models\FinancialTransaction::where('type', 'expense')->count());
     }
 
     public function test_a_reward_must_record_something(): void
@@ -418,5 +418,84 @@ class PromoRedemptionTest extends TestCase
 
         $this->actingAs($this->cashier)->get('/promos/scan')
             ->assertInertia(fn ($page) => $page->where('products', fn ($list) => collect($list)->pluck('name')->contains('Iced Latte')));
+    }
+
+    private function approveProducts(int $qty, array $extra = []): \Illuminate\Testing\TestResponse
+    {
+        $code = \App\Support\PromoRedeemCode::make($this->event->id, $this->customer->id, 1);
+
+        return $this->actingAs($this->cashier)->postJson('/promos/redeem/approve', [
+            'code'  => $code,
+            'items' => [['product_id' => $this->rewardProduct->id, 'quantity' => $qty]],
+        ] + $extra);
+    }
+
+    public function test_free_product_reward_creates_a_paid_order_for_the_customer(): void
+    {
+        $this->customer->update(['name' => 'Ana Reyes', 'phone' => '0917 000 1111']);
+        $this->giveStamps(10);
+        $ordersBefore = Order::count();
+
+        $this->approveProducts(2, ['order_type' => 'takeout'])
+            ->assertOk()
+            ->assertJsonPath('data.card.reward.order.total', 0)
+            ->assertJsonPath('data.card.reward.order.discount', 280)
+            ->assertJsonPath('data.card.reward.order.payment_status', 'paid');
+
+        $this->assertSame($ordersBefore + 1, Order::count());
+        $r     = PromoRedemption::sole();
+        $order = Order::with('items')->find($r->order_id);
+        $this->assertNotNull($order);
+        $this->assertSame('takeout', $order->order_type);
+        $this->assertSame('Ana Reyes', $order->customer_name);
+        $this->assertSame('0917 000 1111', $order->customer_contact);
+        $this->assertStringContainsString('Promo reward: Holiday Brew Stamp Card — card #1 for Ana Reyes', $order->notes);
+        $this->assertSame('280.00', $order->subtotal);
+        $this->assertSame('280.00', $order->discount_amount);
+        $this->assertSame('0.00', $order->total_amount);
+        $this->assertSame('paid', $order->payment_status);
+        $this->assertSame('pending', $order->status);           // goes to the kitchen like any order
+        $this->assertNotNull($order->queue_number_id);
+        $this->assertSame($this->cashier->id, $order->user_id);
+        $this->assertSame([[$this->rewardProduct->id, 2]], $order->items->map(fn ($i) => [$i->product_id, $i->quantity])->all());
+
+        // The reward order's receipt doesn't earn stamps
+        $svc = app(PromoStampService::class);
+        $this->assertCount(0, $svc->eligibilityFor($order));
+        $this->assertSame('This order is a promo reward, so it does not earn stamps.', $svc->orderBlockReason($order));
+    }
+
+    public function test_capped_reward_leaves_the_rest_to_pay(): void
+    {
+        $this->event->update(['reward_discount_percent' => 100, 'reward_discount_cap' => 150]);
+        $this->giveStamps(10);
+
+        $this->approveProducts(2)->assertOk()
+            ->assertJsonPath('data.card.reward.order.discount', 150)
+            ->assertJsonPath('data.card.reward.order.total', 130)
+            ->assertJsonPath('data.card.reward.order.payment_status', 'pending');
+
+        $order = Order::find(PromoRedemption::sole()->order_id);
+        $this->assertSame('dine_in', $order->order_type);
+        $this->assertStringContainsString('100% up to ₱150.00 covered', $order->notes);
+    }
+
+    public function test_percent_reward_discount(): void
+    {
+        $this->event->update(['reward_discount_percent' => 50, 'reward_discount_cap' => null]);
+        $this->giveStamps(10);
+
+        $this->approveProducts(1)->assertOk()
+            ->assertJsonPath('data.card.reward.order.discount', 70)
+            ->assertJsonPath('data.card.reward.order.total', 70);
+    }
+
+    public function test_cash_only_reward_creates_no_order(): void
+    {
+        $this->giveStamps(10);
+        $code = \App\Support\PromoRedeemCode::make($this->event->id, $this->customer->id, 1);
+
+        $this->actingAs($this->cashier)->postJson('/promos/redeem/approve', ['code' => $code, 'cash_amount' => 30])->assertOk();
+        $this->assertNull(PromoRedemption::sole()->order_id);
     }
 }
