@@ -51,6 +51,7 @@ class CustomerPortalController extends Controller
         $cards = $events->map(function (PromoEvent $e) use ($customer, $stampTotals, $redeemedTotals, $tz) {
             $card = [
                 'id'                 => $e->id,
+                'slug'               => $e->slug,
                 'name'               => $e->name,
                 'type'               => $e->type,
                 'description'        => $e->description,

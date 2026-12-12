@@ -6,6 +6,7 @@ import { Gift, CheckCircle2, AlertCircle, LogIn, UserPlus, Scissors, Coffee, Arr
 
 export interface ReceiptPromoEvent {
     id: number
+    slug: string
     name: string
     reward_description: string | null
     stamps_required: number | null
@@ -153,7 +154,10 @@ const confetti = Array.from({ length: 22 }, (_, i) => ({
                     </Link>
                 </form>
 
-                <p class="mt-4 text-center text-[11px] text-[#8b7766]">One claim per receipt · promo ends {{ promo.events[0].ends_at }}</p>
+                <p class="mt-4 text-center text-[11px] text-[#8b7766]">
+                    One claim per receipt · promo ends {{ promo.events[0].ends_at }} ·
+                    <a :href="`/promo/${promo.events[0].slug}`" class="font-bold text-[var(--lc-amber)] hover:underline">How it works</a>
+                </p>
             </template>
 
             <!-- Only a problem to report (e.g. unpaid when trying) -->

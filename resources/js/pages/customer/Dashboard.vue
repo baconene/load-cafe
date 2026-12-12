@@ -4,7 +4,7 @@ import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import QRCode from 'qrcode'
 import {
     ArrowLeft, Coffee, Gift, Mail, Phone, CalendarDays, LogOut, Stamp, Tag, PartyPopper,
-    ChevronDown, CheckCircle2, Maximize2, X, Sparkles, Receipt,
+    ChevronDown, CheckCircle2, Maximize2, X, Sparkles, Receipt, Info,
 } from 'lucide-vue-next'
 import CustomerShell from '@/components/promo/CustomerShell.vue'
 import { promoAccent, onAccent, alpha } from '@/lib/promoColor'
@@ -16,7 +16,7 @@ interface Progress {
     card_number: number; claimable_card: number | null
 }
 interface Card {
-    id: number; name: string; type: 'stamp_card' | 'discount' | 'event'
+    id: number; slug: string; name: string; type: 'stamp_card' | 'discount' | 'event'
     description: string | null; terms: string | null; reward_description: string | null
     accent_color: string | null; status: string
     starts_at: string; ends_at: string; claim_deadline: string
@@ -336,6 +336,10 @@ const confetti = Array.from({ length: 26 }, (_, i) => ({
                         <Receipt class="h-3.5 w-3.5 shrink-0" /> Scan the QR on your receipt to add stamps · until {{ c.claim_deadline }}
                     </p>
                 </template>
+
+                <a :href="`/promo/${c.slug}`" class="inline-flex items-center gap-1.5 justify-self-start text-xs font-bold text-[#8b5a3c] hover:underline">
+                    <Info class="h-3.5 w-3.5" /> How this promo works
+                </a>
 
                 <!-- Perforation -->
                 <div v-if="c.terms || c.history.length || c.redemptions.length" class="lc-perf" aria-hidden="true" />

@@ -24,6 +24,7 @@ createInertiaApp({
             case name === 'PrintingArchitecture':
                 return null;
             case name === 'SignIn':
+            case name === 'PublicPromoPage':
             case name.startsWith('customer/'):
                 return null;
             case name.startsWith('auth/'):

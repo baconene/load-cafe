@@ -5,9 +5,11 @@ import { toast } from 'vue-sonner'
 import api from '@/utils/api'
 import { promoAccent, onAccent, alpha } from '@/lib/promoColor'
 import ProductPicker, { type PickerProduct, type PickedLine } from '@/components/promo/ProductPicker.vue'
+import QRCode from 'qrcode'
 import {
     Sparkles, Plus, Pencil, Trash2, X, Copy, Users, Stamp, Receipt, Gift, ChevronRight, ChevronDown,
     ScanLine, RefreshCw, Search, CalendarClock, Tag, PartyPopper, Coffee, Check, Link2,
+    QrCode, Download, ExternalLink, Share2,
 } from 'lucide-vue-next'
 
 defineOptions({
@@ -292,10 +294,45 @@ const categoryNames = (ids: number[]) =>
     ids.length ? props.categories.filter((c) => ids.includes(c.id)).map((c) => c.name).join(', ') : 'All items'
 const err = (k: string) => errors.value[k]?.[0]
 
+// ── Public "how to join" page: own link + QR per promo ──────────────────────
+const shareFor = ref<PromoEvent | null>(null)
+const shareQr = ref('')
+const publicUrl = (e: PromoEvent) => `${window.location.origin}/promo/${e.slug}`
+async function openShare(e: PromoEvent) {
+    shareFor.value = e
+    shareQr.value = ''
+    shareQr.value = await QRCode.toDataURL(publicUrl(e), { width: 900, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#19120f', light: '#ffffff' } })
+}
+async function copyPublic() {
+    if (!shareFor.value) return
+    try {
+        await navigator.clipboard.writeText(publicUrl(shareFor.value))
+        toast.success('Link copied.')
+    } catch {
+        toast.error('Copy failed — select the link and copy it manually.')
+    }
+}
+async function sharePublic() {
+    if (!shareFor.value) return
+    const e = shareFor.value
+    try {
+        if (navigator.share) await navigator.share({ title: e.name, text: `How to join ${e.name}`, url: publicUrl(e) })
+        else await copyPublic()
+    } catch { /* cancelled */ }
+}
+function downloadQr() {
+    if (!shareFor.value || !shareQr.value) return
+    const a = document.createElement('a')
+    a.href = shareQr.value
+    a.download = `${shareFor.value.slug}-qr.png`
+    a.click()
+}
+
 // Esc closes whatever is open
 function onKey(e: KeyboardEvent) {
     if (e.key !== 'Escape') return
-    if (showForm.value) showForm.value = false
+    if (shareFor.value) shareFor.value = null
+    else if (showForm.value) showForm.value = false
     else if (detailFor.value) detailFor.value = null
 }
 onMounted(() => window.addEventListener('keydown', onKey))
@@ -447,6 +484,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                     <div class="pa-actions">
                         <span class="text-link">View customers <ChevronRight class="h-3.5 w-3.5 pa-arrow" /></span>
                         <div class="flex gap-1.5">
+                            <button type="button" class="pa-icon-btn" aria-label="Public page and QR" title="Public page & QR" @click.stop="openShare(e)"><QrCode class="h-4 w-4" /></button>
                             <button type="button" class="pa-icon-btn" aria-label="Edit" title="Edit" @click.stop="openEdit(e)"><Pencil class="h-4 w-4" /></button>
                             <button type="button" class="pa-icon-btn is-danger" aria-label="Delete" title="Delete" @click.stop="remove(e)"><Trash2 class="h-4 w-4" /></button>
                         </div>
@@ -611,6 +649,43 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             </div>
         </Transition>
 
+        <!-- ── Public page: link + QR ── -->
+        <Transition name="pa-fade">
+            <div v-if="shareFor" class="pa-overlay" style="z-index: 60" @click.self="shareFor = null">
+                <div class="pa-sheet" :style="{ '--acc': accentOf(shareFor), '--acc-ink': onAccent(accentOf(shareFor)) }">
+                    <div class="pa-sheet-head">
+                        <div>
+                            <p class="eyebrow">PUBLIC PAGE · HOW TO JOIN</p>
+                            <h2>{{ shareFor.name }}</h2>
+                        </div>
+                        <button type="button" class="pa-icon-btn" aria-label="Close" @click="shareFor = null"><X class="h-5 w-5" /></button>
+                    </div>
+                    <div class="pa-sheet-body grid gap-4">
+                        <p class="text-sm text-[#68665f]">Customers scan this to see the mechanics and how to register, order and claim stamps from their receipt. Print it on a table tent, poster or the counter.</p>
+                        <div class="pa-poster">
+                            <p class="text-[10px] font-black tracking-[0.25em] opacity-80">SCAN TO JOIN</p>
+                            <p class="mt-1 font-serif text-2xl leading-tight">{{ shareFor.name }}</p>
+                            <p v-if="shareFor.type === 'stamp_card'" class="text-xs opacity-85">{{ shareFor.stamps_required }} stamps = {{ shareFor.reward_description || 'a reward' }}</p>
+                            <div class="pa-poster-qr">
+                                <img v-if="shareQr" :src="shareQr" :alt="`QR code for ${shareFor.name}`" class="h-full w-full" />
+                            </div>
+                        </div>
+                        <div class="pa-linkbox">
+                            <Link2 class="h-4 w-4 shrink-0 text-[#ad3b19]" />
+                            <code class="min-w-0 flex-1 truncate text-xs">{{ publicUrl(shareFor) }}</code>
+                            <button type="button" class="text-link" @click="copyPublic"><Copy class="h-3.5 w-3.5" /> Copy</button>
+                        </div>
+                        <p v-if="!shareFor.is_active" class="text-xs font-semibold text-[#9a6514]">This promo is inactive, so the page won't open for customers until you turn it on.</p>
+                    </div>
+                    <div class="pa-sheet-foot">
+                        <a :href="publicUrl(shareFor)" target="_blank" rel="noopener" class="pa-btn-outline"><ExternalLink class="h-4 w-4" /> Open</a>
+                        <button type="button" class="pa-btn-outline" @click="sharePublic"><Share2 class="h-4 w-4" /> Share</button>
+                        <button type="button" class="primary-action flex-1" :disabled="!shareQr" @click="downloadQr"><Download class="h-4 w-4" /> Download QR</button>
+                    </div>
+                </div>
+            </div>
+        </Transition>
+
         <!-- ── Detail drawer: customers & receipts ── -->
         <Transition name="pa-drawer">
             <div v-if="detailFor" class="pa-overlay pa-overlay-drawer" @click.self="detailFor = null">
@@ -735,6 +810,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                     </div>
 
                     <div class="pa-sheet-foot">
+                        <button type="button" class="pa-btn-outline" aria-label="Public page and QR" @click="openShare(detailFor)"><QrCode class="h-4 w-4" /></button>
                         <button type="button" class="pa-btn-outline" @click="openEdit(detailFor); detailFor = null"><Pencil class="h-4 w-4" /> Edit promo</button>
                         <Link href="/promos/scan" class="primary-action flex-1"><ScanLine class="h-4 w-4" /> Scan reward</Link>
                     </div>
@@ -956,6 +1032,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 }
 .pa-field input:focus, .pa-field textarea:focus { border-color: var(--rust); box-shadow: 0 0 0 3px rgba(173, 59, 25, 0.12); }
 .pa-err { font-size: 12px; color: #b3261e; }
+.pa-poster {
+    display: grid; justify-items: center; text-align: center; padding: 20px; border-radius: 16px; color: var(--acc-ink);
+    background: radial-gradient(120% 140% at 100% 0%, rgba(255, 255, 255, 0.28), transparent 55%), linear-gradient(135deg, var(--acc), color-mix(in srgb, var(--acc) 70%, #19120f));
+    box-shadow: var(--shadow-lift);
+}
+.pa-poster-qr { width: 210px; height: 210px; margin-top: 14px; padding: 8px; border-radius: 14px; background: #fff; box-shadow: 0 12px 26px -10px rgba(0, 0, 0, 0.5); }
+.pa-linkbox { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid #ded7cb; background: #fff; }
 .pa-money { display: flex; align-items: center; gap: 8px; border: 1px solid #d4cdbf; border-radius: 8px; padding: 0 12px; background: #fff; transition: border-color 0.15s, box-shadow 0.15s; }
 .pa-money:focus-within { border-color: var(--rust); box-shadow: 0 0 0 3px rgba(173, 59, 25, 0.12); }
 .pa-money span { font-weight: 800; color: var(--pa-muted); }

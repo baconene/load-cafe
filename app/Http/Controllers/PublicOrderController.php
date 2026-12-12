@@ -35,6 +35,7 @@ class PublicOrderController extends Controller
                     ->reject(fn ($row) => $row['claimed'])
                     ->map(fn ($row) => [
                         'id'                 => $row['event']->id,
+                        'slug'               => $row['event']->slug,
                         'name'               => $row['event']->name,
                         'reward_description' => $row['event']->reward_description,
                         'stamps_required'    => $row['event']->stamps_required,
