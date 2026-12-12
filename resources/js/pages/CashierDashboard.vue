@@ -919,7 +919,7 @@ onBeforeUnmount(() => {
 
             <div class="p-4 space-y-2">
                 <p class="pos-order-hint" role="status">{{ orderHint }}</p>
-                <p v-if="promoSeason && cartStore.items.length" class="flex items-center gap-1.5 rounded-md bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                <p v-if="promoSeason && cartStore.items.length" class="pos-stamp-hint flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-medium">
                     <Ticket class="h-3.5 w-3.5 shrink-0" /> Promo season — a stamp code will show after this order for the customer.
                 </p>
                 <button
@@ -1117,7 +1117,7 @@ onBeforeUnmount(() => {
 
                 <div class="p-4 space-y-2">
                     <p class="pos-order-hint" role="status">{{ orderHint }}</p>
-                    <p v-if="promoSeason && cartStore.items.length" class="flex items-center gap-1.5 rounded-md bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                    <p v-if="promoSeason && cartStore.items.length" class="pos-stamp-hint flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-medium">
                         <Ticket class="h-3.5 w-3.5 shrink-0" /> Promo season — a stamp code will show after this order for the customer.
                     </p>
                     <button
@@ -1169,27 +1169,27 @@ onBeforeUnmount(() => {
 
                             <!-- Stamp code (promo season) — read out to the customer -->
                             <div v-if="promoSeason"
-                                class="mt-4 rounded-xl border-2 border-dashed border-amber-300 bg-amber-50 px-4 py-3 text-left dark:border-amber-500/40 dark:bg-amber-500/10">
+                                class="pos-stamp-code mt-4 rounded-xl border-2 border-dashed px-4 py-3 text-left">
                                 <div class="flex items-center justify-between gap-2">
-                                    <p class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                                    <p class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-800">
                                         <Ticket class="h-3.5 w-3.5" /> Stamp code
                                     </p>
-                                    <span class="truncate text-[11px] text-amber-700/80 dark:text-amber-300/80">{{ stampPromos!.map(p => p.name).join(' · ') }}</span>
+                                    <span class="truncate text-[11px] text-amber-700/80">{{ stampPromos!.map(p => p.name).join(' · ') }}</span>
                                 </div>
                                 <template v-if="completedOrder.claimCode">
                                     <button type="button" @click="copyClaimCode"
-                                        class="mt-1 block w-full text-center font-mono text-4xl font-black tracking-[0.18em] text-amber-950 tabular-nums dark:text-amber-100"
+                                        class="mt-1 block w-full text-center font-mono text-4xl font-black tracking-[0.18em] text-amber-950 tabular-nums"
                                         :aria-label="'Stamp code ' + completedOrder.claimCode.split('').join(' ')">
                                         {{ fmtClaimCode(completedOrder.claimCode) }}
                                     </button>
-                                    <p class="mt-1 text-center text-[11px] leading-snug text-amber-800/90 dark:text-amber-200/80">
+                                    <p class="mt-1 text-center text-[11px] leading-snug text-amber-800/90">
                                         {{ codeCopied ? 'Copied!' : 'Read this to the customer — they enter it in “My promo cards” to collect their stamps.' }}
                                     </p>
-                                    <p v-if="!completedOrder.paid" class="mt-1 text-center text-[11px] font-semibold text-amber-900 dark:text-amber-200">
+                                    <p v-if="!completedOrder.paid" class="mt-1 text-center text-[11px] font-semibold text-amber-900">
                                         Stamps can be claimed once this order is paid.
                                     </p>
                                 </template>
-                                <p v-else class="mt-1 text-xs text-amber-800 dark:text-amber-200">
+                                <p v-else class="mt-1 text-xs text-amber-800">
                                     Code will be ready once this order syncs — find it later on the order receipt.
                                 </p>
                             </div>
@@ -1996,4 +1996,10 @@ onBeforeUnmount(() => {
 .fade-enter-from, .fade-leave-to { opacity: 0; }
 .drawer-enter-active, .drawer-leave-active { transition: transform 0.28s ease; }
 .drawer-enter-from, .drawer-leave-to { transform: translateX(100%); }
+
+/* Stamp code panel: fixed colours — the POS stays light even when the device is in dark mode. */
+.pos-stamp-code { background: #fff7e6; border-color: #e0a84a; }
+.pos-stamp-code, .pos-stamp-code * { color: #7a4a0c; }
+.pos-stamp-code button[aria-label^="Stamp code"] { color: #2b1a05; }
+.pos-stamp-hint { background: #fff7e6; color: #7a4a0c; }
 </style>
