@@ -25,6 +25,7 @@ class OrderResource extends JsonResource
             'payment_status' => $this->payment_status,
             'notes' => $this->notes,
             'public_token' => $this->public_token,
+            'claim_code' => $this->claim_code,
             'items' => OrderItemResource::collection($this->items),
             'user' => new UserResource($this->user),
             'payments' => PaymentResource::collection($this->whenLoaded('payments')),

@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { Head, Link, router } from '@inertiajs/vue3'
+import { Head, Link, router, useForm } from '@inertiajs/vue3'
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import QRCode from 'qrcode'
 import {
     ArrowLeft, Coffee, Gift, Mail, Phone, CalendarDays, LogOut, Stamp, Tag, PartyPopper,
-    ChevronDown, CheckCircle2, Maximize2, X, Sparkles, Receipt, Info,
+    ChevronDown, CheckCircle2, Maximize2, X, Sparkles, Receipt, Info, KeyRound, AlertCircle,
 } from 'lucide-vue-next'
 import CustomerShell from '@/components/promo/CustomerShell.vue'
 import { promoAccent, onAccent, alpha } from '@/lib/promoColor'
@@ -30,7 +30,26 @@ interface Card {
 const props = defineProps<{
     customer: { name: string; email: string; phone: string | null; member_since: string; total_stamps: number }
     cards: Card[]
+    codeClaim?: { claimed: { event: string; stamps: number }[]; error: string | null } | null
 }>()
+
+// ── Stamp code (no printed receipt: cashier reads out a 7-character code) ────
+const codeForm = useForm({ code: '' })
+const codeDisplay = computed({
+    get: () => codeForm.code.length > 3 ? `${codeForm.code.slice(0, 3)} ${codeForm.code.slice(3)}` : codeForm.code,
+    set: (v: string) => { codeForm.code = v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 7) },
+})
+// The alphabet skips look-alikes, so any of these means a mis-heard character.
+const codeBadChars = computed(() => /[01OIL]/.test(codeForm.code))
+const codeResult = ref(props.codeClaim ?? null)
+watch(() => props.codeClaim, (v) => { if (v) codeResult.value = v })
+function submitCode() {
+    if (codeForm.code.length !== 7) return
+    codeForm.post('/customer/claim-code', {
+        preserveScroll: true,
+        onSuccess: () => { if (!codeResult.value?.error) codeForm.reset('code') },
+    })
+}
 
 // ── Header bits ───────────────────────────────────────────────────────────────
 const firstName = computed(() => props.customer.name.trim().split(/\s+/)[0] || props.customer.name)
@@ -211,6 +230,42 @@ const confetti = Array.from({ length: 26 }, (_, i) => ({
             </section>
         </Transition>
 
+        <!-- Enter a stamp code (no printed receipt) -->
+        <section class="lc-panel p-4 lc-rise" style="animation-delay: 120ms">
+            <div class="flex items-center gap-2">
+                <KeyRound class="h-4 w-4 text-[var(--lc-amber)]" />
+                <p class="lc-label">Got a stamp code?</p>
+            </div>
+            <p class="mt-1 text-sm text-[var(--muted-foreground)]">No receipt? Ask the cashier for your 7-character code and enter it here.</p>
+            <form class="mt-3 flex gap-2" @submit.prevent="submitCode">
+                <input
+                    v-model="codeDisplay"
+                    class="lc-input !w-auto min-w-0 flex-1 text-center font-mono text-xl font-bold uppercase tracking-[0.25em]"
+                    inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false"
+                    maxlength="8" placeholder="ABC DEFG" aria-label="Stamp code"
+                />
+                <button type="submit" class="lc-btn !w-auto shrink-0 px-6" :disabled="codeForm.code.length !== 7 || codeForm.processing">
+                    {{ codeForm.processing ? '…' : 'Claim' }}
+                </button>
+            </form>
+            <p v-if="codeBadChars" class="mt-2 text-xs text-[var(--muted-foreground)]">Codes never use 0, 1, O, I or L — double-check those with the cashier.</p>
+            <Transition name="lc-drop">
+                <div v-if="codeResult" class="mt-3 flex items-start gap-2 rounded-xl px-3 py-2.5 text-sm"
+                    :class="codeResult.error ? 'bg-red-500/10 text-red-200' : 'bg-emerald-500/10 text-emerald-200'">
+                    <AlertCircle v-if="codeResult.error" class="mt-0.5 h-4 w-4 shrink-0" />
+                    <CheckCircle2 v-else class="mt-0.5 h-4 w-4 shrink-0" />
+                    <div class="min-w-0 flex-1">
+                        <p v-if="codeResult.error">{{ codeResult.error }}</p>
+                        <template v-else>
+                            <p class="font-semibold">Stamps added!</p>
+                            <p v-for="c in codeResult.claimed" :key="c.event" class="text-xs opacity-90">+{{ c.stamps }} on {{ c.event }}</p>
+                        </template>
+                    </div>
+                    <button type="button" class="opacity-70 hover:opacity-100" aria-label="Dismiss" @click="codeResult = null"><X class="h-4 w-4" /></button>
+                </div>
+            </Transition>
+        </section>
+
         <!-- Cards -->
         <div class="flex items-end justify-between pt-3">
             <h2 class="lc-serif text-3xl">Your cards</h2>
@@ -333,7 +388,7 @@ const confetti = Array.from({ length: 26 }, (_, i) => ({
 
                     <p v-if="!c.progress.rewards_available && (c.status === 'running' || c.status === 'claim_window')"
                         class="flex items-center justify-center gap-1.5 rounded-xl bg-[#efe2d1] px-3 py-2 text-center text-xs text-[#6b5242]">
-                        <Receipt class="h-3.5 w-3.5 shrink-0" /> Scan the QR on your receipt to add stamps · until {{ c.claim_deadline }}
+                        <Receipt class="h-3.5 w-3.5 shrink-0" /> Scan your receipt QR or enter a stamp code · until {{ c.claim_deadline }}
                     </p>
                 </template>
 

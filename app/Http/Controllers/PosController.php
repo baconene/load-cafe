@@ -44,6 +44,14 @@ class PosController extends Controller
         return Inertia::render('CashierDashboard', [
             'categories' => $categories,
             'products' => $products,
+            // Promo season: the POS shows each order's 7-digit stamp code.
+            'stampPromos' => app(\App\Services\PromoStampService::class)->runningStampPromos()
+                ->map(fn ($e) => [
+                    'id' => $e->id,
+                    'name' => $e->name,
+                    'color' => $e->color,
+                    'ends_at' => $e->ends_at->setTimezone('Asia/Manila')->format('M d'),
+                ])->values(),
         ]);
     }
 }

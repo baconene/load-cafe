@@ -69,6 +69,8 @@ Route::prefix('customer')->name('customer.')->group(function () {
 
     Route::middleware('auth:customer')->group(function () {
         Route::get('/', [\App\Http\Controllers\Customer\CustomerPortalController::class, 'dashboard'])->name('dashboard');
+        Route::post('claim-code', [\App\Http\Controllers\Customer\CustomerPortalController::class, 'claimCode'])
+            ->middleware('throttle:20,1')->name('claim-code');
         Route::post('logout', [\App\Http\Controllers\Customer\CustomerAuthController::class, 'logout'])->name('logout');
     });
 });

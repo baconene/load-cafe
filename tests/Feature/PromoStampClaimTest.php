@@ -264,4 +264,72 @@ class PromoStampClaimTest extends TestCase
         $this->get(route('customer.dashboard'))
             ->assertRedirect(route('customer.login', ['redirect' => '/customer']));
     }
+
+    public function test_every_order_gets_a_unique_seven_character_uppercase_code(): void
+    {
+        $latte = $this->product($this->coffee, 'Latte');
+        $codes = collect(range(1, 25))->map(fn () => $this->order([[$latte, 1]])->claim_code);
+
+        $codes->each(fn ($c) => $this->assertMatchesRegularExpression('/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{7}$/', $c));
+        $this->assertSame(25, $codes->unique()->count());
+    }
+
+    public function test_customer_claims_stamps_by_typing_the_code(): void
+    {
+        $order = $this->order([[$this->product($this->coffee, 'Latte'), 2]]);
+        $guest = $this->customer();
+        $typed = strtolower(substr($order->claim_code, 0, 3)).' '.strtolower(substr($order->claim_code, 3));
+
+        $this->actingAs($guest, 'customer')
+            ->post(route('customer.claim-code'), ['code' => $typed])
+            ->assertSessionHas('code_claim', fn ($r) => $r['error'] === null && $r['claimed'][0]['stamps'] === 2);
+
+        $this->assertSame($order->id, PromoClaim::sole()->order_id);
+        $this->assertSame(2, PromoStamp::where('customer_id', $guest->id)->count());
+
+        // Same code again — no duplicate stamps, clear message.
+        $this->actingAs($guest, 'customer')
+            ->post(route('customer.claim-code'), ['code' => $order->claim_code])
+            ->assertSessionHas('code_claim.error', 'You already claimed this receipt.');
+        $this->assertSame(2, PromoStamp::count());
+    }
+
+    public function test_wrong_codes_are_rejected_and_rate_limited(): void
+    {
+        $guest = $this->customer();
+        $this->actingAs($guest, 'customer');
+
+        for ($i = 0; $i < 8; $i++) {
+            $this->post(route('customer.claim-code'), ['code' => 'ZZZZZZZ'])
+                ->assertSessionHas('code_claim.error', "That code wasn't found. Check the 7 characters with the cashier.");
+        }
+
+        $order = $this->order([[$this->product($this->coffee, 'Latte'), 1]]);
+        $this->post(route('customer.claim-code'), ['code' => $order->claim_code])
+            ->assertSessionHas('code_claim.error', fn ($e) => str_starts_with($e, 'Too many wrong codes'));
+        $this->assertSame(0, PromoStamp::count());
+    }
+
+    public function test_unpaid_order_code_cannot_be_claimed_yet(): void
+    {
+        $order = $this->order([[$this->product($this->coffee, 'Latte'), 1]], 'pending');
+
+        $this->actingAs($this->customer(), 'customer')
+            ->post(route('customer.claim-code'), ['code' => $order->claim_code])
+            ->assertSessionHas('code_claim.error', 'Stamps can be claimed once this order is paid.');
+    }
+
+    public function test_pos_knows_when_it_is_promo_season(): void
+    {
+        $this->seed(\Database\Seeders\RolePermissionSeeder::class);
+        $cashier = User::factory()->create();
+        $cashier->assignRole('cashier');
+
+        $this->actingAs($cashier)->get('/pos')
+            ->assertInertia(fn ($page) => $page->has('stampPromos', 1)->where('stampPromos.0.name', 'Holiday Brew Stamp Card'));
+
+        PromoEvent::query()->update(['is_active' => false]);
+        $this->actingAs($cashier)->get('/pos')
+            ->assertInertia(fn ($page) => $page->has('stampPromos', 0));
+    }
 }

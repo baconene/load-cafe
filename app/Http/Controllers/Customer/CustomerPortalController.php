@@ -12,6 +12,7 @@ use App\Services\PromoStampService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -111,6 +112,7 @@ class CustomerPortalController extends Controller
         });
 
         return Inertia::render('customer/Dashboard', [
+            'codeClaim' => session('code_claim'),
             'customer' => [
                 'name'         => $customer->name,
                 'email'        => $customer->email,
@@ -120,6 +122,38 @@ class CustomerPortalController extends Controller
             ],
             'cards' => $cards,
         ]);
+    }
+
+    /**
+     * Claim stamps by typing the 7-character code the cashier read out (no printed
+     * receipt). Same rules as scanning: paid order, promo period, once per receipt.
+     * Wrong codes are rate-limited per customer to stop guessing.
+     */
+    public function claimCode(Request $request): RedirectResponse
+    {
+        $customer = Auth::guard('customer')->user();
+        $code     = Order::normaliseClaimCode((string) $request->input('code'));
+        $key      = 'claim-code:'.$customer->id;
+
+        if (RateLimiter::tooManyAttempts($key, 8)) {
+            return back()->with('code_claim', ['claimed' => [], 'error' => 'Too many wrong codes. Try again in '.ceil(RateLimiter::availableIn($key) / 60).' min.']);
+        }
+
+        $order = strlen($code) === 7 ? Order::where('claim_code', $code)->first() : null;
+        if (! $order) {
+            RateLimiter::hit($key, 600);
+
+            return back()->with('code_claim', ['claimed' => [], 'error' => 'That code wasn\'t found. Check the 7 characters with the cashier.']);
+        }
+
+        $result = $this->stamps->claimAll($customer, $order);
+
+        // "Already claimed" only matters to the person entering it here.
+        if (! $result['claimed'] && ! $result['error'] && $result['skipped']) {
+            $result['error'] = $result['skipped'][0]['reason'];
+        }
+
+        return back()->with('code_claim', ['claimed' => $result['claimed'], 'error' => $result['error']]);
     }
 
     /** Claim button on the scanned receipt. */

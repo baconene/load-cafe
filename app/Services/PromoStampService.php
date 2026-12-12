@@ -76,6 +76,24 @@ class PromoStampService
     }
 
     /**
+     * Stamp-card promos running right now (orders placed now earn stamps).
+     * Used by the POS to show the order's stamp code.
+     *
+     * @return Collection<int, PromoEvent>
+     */
+    public function runningStampPromos(?CarbonInterface $now = null): Collection
+    {
+        $now ??= now();
+
+        return PromoEvent::where('is_active', true)
+            ->where('type', PromoEvent::TYPE_STAMP_CARD)
+            ->where('starts_at', '<=', $now)
+            ->where('ends_at', '>=', $now)
+            ->orderBy('ends_at')
+            ->get();
+    }
+
+    /**
      * Why this order can't be claimed at all, or null if it can.
      */
     public function orderBlockReason(Order $order): ?string
