@@ -8,10 +8,11 @@ import {
     DollarSign, Plus, X, Search, ChevronLeft, ChevronRight, ChevronDown,
     ShoppingBag, ClipboardList, Package, Trash2, Pencil, CalendarDays,
     ArrowUp, ArrowDown, ChevronsUpDown, CalendarRange, Flame, Printer,
-    Receipt, Scale, Timer,
+    Receipt, Scale, Timer, Sparkles,
 } from 'lucide-vue-next'
 import AnalyticsTab from '@/pages/reports/AnalyticsTab.vue'
 import ServingTimeTab from '@/pages/reports/ServingTimeTab.vue'
+import PromosTab from '@/pages/reports/PromosTab.vue'
 
 defineOptions({
     layout: {
@@ -68,7 +69,7 @@ const props = defineProps<{
 }>()
 
 // ── Active tab ─────────────────────────────────────────────────────────────────
-type Tab = 'orders' | 'inventory' | 'financial' | 'daily' | 'monthly' | 'products' | 'pl' | 'bills' | 'heatmap' | 'analytics' | 'serving'
+type Tab = 'orders' | 'inventory' | 'financial' | 'daily' | 'monthly' | 'products' | 'pl' | 'bills' | 'heatmap' | 'analytics' | 'serving' | 'promos'
 const tab = ref<Tab>('orders')
 const loading = ref(false)
 
@@ -90,6 +91,9 @@ const tabGroups = [
         { key: 'inventory' as Tab, label: 'Inventory',    icon: Package, hint: 'Every stock movement: deliveries, usage, waste and counts.' },
         { key: 'heatmap' as Tab,   label: 'Peak hours',   icon: Flame,   hint: 'When orders come in, by day of the week and hour.' },
         { key: 'serving' as Tab,   label: 'Serving time', icon: Timer,   hint: 'How long orders take from placing to serving.' },
+    ] },
+    { label: 'Customers', tabs: [
+        { key: 'promos' as Tab, label: 'Promos', icon: Sparkles, hint: 'Stamp-card promos: sign-ups, claims, member spend, rewards given and what they cost.' },
     ] },
 ]
 const allTabs = tabGroups.flatMap((g) => g.tabs)
@@ -1000,7 +1004,7 @@ const loadMonthlyChartData = async () => {
 
 const generateReport = async () => {
     // Self-contained tabs handle their own loading
-    if (tab.value === 'analytics' || tab.value === 'serving') return
+    if (tab.value === 'analytics' || tab.value === 'serving' || tab.value === 'promos') return
     loading.value = true
     try {
         if (tab.value === 'orders') {
@@ -1382,9 +1386,10 @@ onMounted(async () => {
         <!-- Self-contained tabs -->
         <AnalyticsTab v-if="tab === 'analytics'" />
         <ServingTimeTab v-if="tab === 'serving'" />
+        <PromosTab v-if="tab === 'promos'" />
 
         <!-- Filters bar -->
-        <div v-if="tab !== 'analytics' && tab !== 'serving'" class="rpt-filters">
+        <div v-if="tab !== 'analytics' && tab !== 'serving' && tab !== 'promos'" class="rpt-filters">
             <div v-if="tab === 'pl'" class="rpt-presets" role="group" aria-label="Quick periods">
                 <button v-for="p in plPresets" :key="p.key" :aria-pressed="plPreset === p.key" @click="setPlPreset(p.key)">{{ p.label }}</button>
             </div>

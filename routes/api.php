@@ -116,6 +116,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/reports/analytics', [ReportController::class, 'analytics']);
         Route::get('/reports/ft-breakdown', [ReportController::class, 'ftBreakdown']);
         Route::get('/reports/serving-time', [ReportController::class, 'servingTime']);
+        Route::get('/reports/promos', \App\Http\Controllers\Api\V1\PromoReportController::class);
         Route::get('/reports/serving-time-orders', [ReportController::class, 'servingTimeOrders']);
         Route::patch('/reports/serving-time-orders/{order}', [ReportController::class, 'updateOrderServingTime']);
 
