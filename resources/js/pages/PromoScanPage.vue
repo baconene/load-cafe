@@ -6,7 +6,7 @@ import api from '@/utils/api'
 import { promoAccent } from '@/lib/promoColor'
 import {
     ScanLine, Camera, CameraOff, Keyboard, Gift, CheckCircle2, AlertCircle, User, Mail, Phone,
-    Stamp, History, RotateCcw, Loader2,
+    Stamp, History, RotateCcw, Loader2, ImageUp,
 } from 'lucide-vue-next'
 
 defineOptions({
@@ -143,6 +143,62 @@ function submitManual() {
     if (manualCode.value.trim()) lookup(manualCode.value.trim())
 }
 
+// ── Upload a photo / screenshot of the QR ───────────────────────────────────
+const fileInput = ref<HTMLInputElement | null>(null)
+const reading = ref(false)
+
+async function onPhoto(e: Event) {
+    const input = e.target as HTMLInputElement
+    const file = input.files?.[0]
+    input.value = '' // allow picking the same file again
+    if (!file) return
+    reading.value = true
+    error.value = null
+    try {
+        const text = await decodeImageFile(file)
+        if (text) {
+            await lookup(text)
+        } else {
+            error.value = 'No QR code found in that photo. Make sure the whole QR is in the picture and not blurry, or type the code.'
+        }
+    } catch {
+        error.value = 'Could not open that image. Try another photo or type the code.'
+    } finally {
+        reading.value = false
+    }
+}
+
+/** Reads a QR from a photo: tries the native detector, then jsQR at a few sizes. */
+async function decodeImageFile(file: File): Promise<string | null> {
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' } as ImageBitmapOptions)
+    try {
+        if (detector) {
+            try {
+                const found = await detector.detect(bitmap)
+                if (found?.[0]?.rawValue) return found[0].rawValue
+            } catch { /* fall back to jsQR */ }
+        }
+        const c = document.createElement('canvas')
+        const g = c.getContext('2d', { willReadFrequently: true })
+        if (!g) return null
+        // Big photos are slow and small QRs get lost when shrunk too far, so try a few sizes.
+        for (const max of [1600, 1000, 700, 450]) {
+            const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height))
+            c.width = Math.max(1, Math.round(bitmap.width * scale))
+            c.height = Math.max(1, Math.round(bitmap.height * scale))
+            g.fillStyle = '#fff'
+            g.fillRect(0, 0, c.width, c.height) // transparent PNGs → white background
+            g.drawImage(bitmap, 0, 0, c.width, c.height)
+            const img = g.getImageData(0, 0, c.width, c.height)
+            const hit = jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' })
+            if (hit?.data) return hit.data
+        }
+        return null
+    } finally {
+        bitmap.close?.()
+    }
+}
+
 async function approve() {
     if (!card.value) return
     phase.value = 'approving'
@@ -182,7 +238,7 @@ const accent = () => promoAccent(card.value?.event.accent_color)
         <div class="w-full max-w-md space-y-4">
             <div>
                 <h1 class="text-2xl font-black flex items-center gap-2"><ScanLine class="h-6 w-6 text-primary" /> Scan reward</h1>
-                <p class="text-sm text-muted-foreground">Scan the QR on the customer's completed stamp card, then approve the reward.</p>
+                <p class="text-sm text-muted-foreground">Scan the QR on the customer's completed stamp card — or upload a photo of it — then approve the reward.</p>
             </div>
 
             <!-- ── Scanner ── -->
@@ -211,12 +267,12 @@ const accent = () => promoAccent(card.value?.event.accent_color)
                             <template v-else-if="cameraState === 'blocked'">
                                 <CameraOff class="mx-auto h-9 w-9 text-amber-300" />
                                 <p class="font-semibold">Camera access is blocked</p>
-                                <p class="text-xs text-white/70">Allow camera for this site in your browser settings, or type the code below.</p>
+                                <p class="text-xs text-white/70">Allow camera for this site in your browser settings, or upload a photo / type the code below.</p>
                             </template>
                             <template v-else-if="cameraState === 'unsupported'">
                                 <CameraOff class="mx-auto h-9 w-9 text-amber-300" />
                                 <p class="font-semibold">No camera available</p>
-                                <p class="text-xs text-white/70">Type the code shown under the customer's QR instead.</p>
+                                <p class="text-xs text-white/70">Upload a photo of the customer's QR, or type the code under it.</p>
                             </template>
                             <button v-if="cameraState !== 'starting'" type="button"
                                 class="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-sm font-bold text-black hover:bg-white/90"
@@ -231,11 +287,24 @@ const accent = () => promoAccent(card.value?.event.accent_color)
                     <AlertCircle class="h-4 w-4 mt-0.5 shrink-0" /> {{ error }}
                 </div>
 
-                <!-- Type the code -->
-                <button v-if="!showManual" type="button" class="flex w-full items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-semibold hover:bg-muted" @click="showManual = true">
-                    <Keyboard class="h-4 w-4" /> Type the code instead
-                </button>
-                <form v-else class="rounded-xl border bg-card p-4 shadow-sm space-y-2" @submit.prevent="submitManual">
+                <!-- Other ways in: upload a photo, or type the code -->
+                <input ref="fileInput" type="file" accept="image/*" class="sr-only" aria-label="Upload a photo of the QR code" @change="onPhoto" />
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="button" :disabled="reading || phase === 'looking'"
+                        class="flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-sm font-semibold hover:bg-muted disabled:opacity-60"
+                        @click="fileInput?.click()">
+                        <Loader2 v-if="reading" class="h-4 w-4 animate-spin" />
+                        <ImageUp v-else class="h-4 w-4" />
+                        {{ reading ? 'Reading…' : 'Upload photo' }}
+                    </button>
+                    <button type="button"
+                        class="flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-sm font-semibold hover:bg-muted"
+                        :class="showManual && 'bg-muted'"
+                        @click="showManual = !showManual">
+                        <Keyboard class="h-4 w-4" /> Type code
+                    </button>
+                </div>
+                <form v-if="showManual" class="rounded-xl border bg-card p-4 shadow-sm space-y-2" @submit.prevent="submitManual">
                     <label for="code" class="text-xs font-semibold text-muted-foreground">Code under the customer's QR</label>
                     <div class="flex gap-2">
                         <input id="code" v-model="manualCode" placeholder="e.g. 1-7-K3P9QX2M" autocomplete="off" autocapitalize="characters"
