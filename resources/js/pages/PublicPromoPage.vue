@@ -81,15 +81,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 // Demo stamp card in the scenes
 const demoFilled = computed(() => [0, 0, 0, Math.min(3, need.value), need.value, need.value][step.value] ?? 0)
 
-// ── Mechanics checklist ─────────────────────────────────────────────────────
-const read = ref<Record<number, boolean>>({})
-const readCount = computed(() => props.mechanics.filter((_, i) => read.value[i]).length)
-const allRead = computed(() => readCount.value === props.mechanics.length)
-const toggleRead = (i: number) => (read.value[i] = !read.value[i])
-const markAll = () => props.mechanics.forEach((_, i) => (read.value[i] = true))
+// ── Mechanics: flat grid with coloured icons ────────────────────────────────
 const icons: Record<string, unknown> = {
     calendar: CalendarDays, info: Info, user: User, coffee: Coffee, limit: Ban, qr: QrCode,
     shield: ShieldCheck, clock: Clock, gift: Gift, layers: Layers, scan: ScanLine,
+}
+const iconColor: Record<string, string> = {
+    calendar: '#E8A33D', info: '#5B8DEF', user: '#5B8DEF', coffee: '#C8743F', limit: '#E05D5D', qr: '#8B5CF6',
+    shield: '#2F9E6E', clock: '#F08A3C', gift: '#E05297', layers: '#14A3A3', scan: '#C3441C',
 }
 
 const openFaq = ref<number | null>(null)
@@ -109,11 +108,6 @@ async function share() {
     } catch { /* cancelled */ }
 }
 
-const confetti = Array.from({ length: 18 }, (_, i) => ({
-    x: Math.round(Math.cos((i / 18) * Math.PI * 2) * (70 + (i % 3) * 20)),
-    y: Math.round(Math.sin((i / 18) * Math.PI * 2) * (50 + (i % 4) * 14)) - 20,
-    r: (i * 61) % 360, c: ['#cf9a65', '#edc6a0', '#fff9ed', '#7fc89a'][i % 4], d: (i % 5) * 30,
-}))
 </script>
 
 <template>
@@ -130,7 +124,6 @@ const confetti = Array.from({ length: 18 }, (_, i) => ({
         <div :style="vars" class="space-y-6 pb-24">
             <!-- Hero -->
             <section class="pp-hero lc-rise">
-                <div class="pp-beans" aria-hidden="true" />
                 <div class="relative flex items-center justify-between gap-2">
                     <span class="text-[10px] font-extrabold uppercase tracking-[0.22em] opacity-90">
                         {{ isStamp ? 'Stamp card promo' : promo.type === 'discount' ? 'Promo' : 'Event' }}
@@ -251,70 +244,43 @@ const confetti = Array.from({ length: 18 }, (_, i) => ({
                 </div>
             </section>
 
-            <!-- Mechanics checklist -->
+            <!-- Mechanics -->
             <section class="lc-rise" style="animation-delay: 140ms" aria-labelledby="rules-heading">
-                <div class="flex items-end justify-between gap-3">
-                    <div>
-                        <h2 id="rules-heading" class="lc-serif text-3xl">The mechanics</h2>
-                        <p class="mt-1 text-xs text-[var(--muted-foreground)]">Tap each one once you've read it.</p>
-                    </div>
-                    <button v-if="!allRead" type="button" class="text-xs font-bold text-[var(--lc-amber)] hover:underline" @click="markAll">Mark all read</button>
-                </div>
-                <div class="mt-3 flex items-center gap-3">
-                    <div class="pp-progress flex-1"><div :style="{ width: `${(readCount / mechanics.length) * 100}%` }" /></div>
-                    <span class="text-xs font-black tabular-nums">{{ readCount }}/{{ mechanics.length }}</span>
-                </div>
-
-                <ol class="mt-4 space-y-2.5">
-                    <li v-for="(m, i) in mechanics" :key="i">
-                        <button type="button" :class="['pp-rule', read[i] && 'is-read']" :aria-pressed="!!read[i]" @click="toggleRead(i)">
-                            <span class="pp-rule-icon"><component :is="icons[m.icon] ?? Info" class="h-4 w-4" /></span>
-                            <span class="min-w-0 flex-1 text-left">
-                                <span class="block font-bold">{{ m.title }}</span>
-                                <span class="mt-0.5 block text-sm leading-relaxed text-[var(--muted-foreground)]">{{ m.text }}</span>
-                            </span>
-                            <span class="pp-check"><Check class="h-3.5 w-3.5" /></span>
-                        </button>
+                <h2 id="rules-heading" class="lc-serif text-3xl">The mechanics</h2>
+                <ol class="pp-grid mt-4">
+                    <li v-for="(m, i) in mechanics" :key="i" class="pp-item">
+                        <span class="pp-icon" :style="{ background: iconColor[m.icon] ?? '#C3441C' }">
+                            <component :is="icons[m.icon] ?? Info" class="h-5 w-5" :stroke-width="2.25" />
+                        </span>
+                        <div class="min-w-0">
+                            <p class="font-bold leading-snug">{{ m.title }}</p>
+                            <p class="mt-1 text-sm leading-relaxed text-[var(--muted-foreground)]">{{ m.text }}</p>
+                        </div>
                     </li>
                 </ol>
-
-                <Transition name="pp-pop">
-                    <div v-if="allRead" class="pp-allset" role="status">
-                        <span v-for="(p, i) in confetti" :key="i" class="pp-confetti"
-                            :style="{ '--x': `${p.x}px`, '--y': `${p.y}px`, '--r': `${p.r}deg`, background: p.c, animationDelay: `${p.d}ms` }" />
-                        <Sparkles class="h-6 w-6 shrink-0" />
-                        <div class="min-w-0 flex-1">
-                            <p class="font-black">You're all set!</p>
-                            <p class="text-xs opacity-85">{{ customer ? 'Scan your next receipt to collect stamps.' : 'Create your free account and start collecting.' }}</p>
-                        </div>
-                        <Link :href="customer ? '/customer' : '/customer/register'" class="pp-allset-btn">{{ customer ? 'My card' : 'Join' }}</Link>
-                    </div>
-                </Transition>
             </section>
 
             <!-- FAQ -->
             <section v-if="faqs.length" class="lc-rise" style="animation-delay: 200ms" aria-labelledby="faq-heading">
                 <h2 id="faq-heading" class="lc-serif text-3xl">Questions</h2>
-                <div class="mt-3 space-y-2">
-                    <div v-for="(f, i) in faqs" :key="i" class="pp-faq" :class="openFaq === i && 'is-open'">
-                        <button type="button" class="flex w-full items-center justify-between gap-3 p-4 text-left font-bold" :aria-expanded="openFaq === i" @click="openFaq = openFaq === i ? null : i">
+                <div class="pp-list mt-3">
+                    <div v-for="(f, i) in faqs" :key="i">
+                        <button type="button" class="pp-q" :aria-expanded="openFaq === i" @click="openFaq = openFaq === i ? null : i">
                             {{ f.q }} <ChevronDown class="h-4 w-4 shrink-0 transition-transform" :class="openFaq === i && 'rotate-180'" />
                         </button>
                         <div class="pp-collapse" :class="openFaq === i && 'is-open'">
-                            <div class="overflow-hidden"><p class="px-4 pb-4 text-sm leading-relaxed text-[var(--muted-foreground)]">{{ f.a }}</p></div>
+                            <div class="overflow-hidden"><p class="pb-4 text-sm leading-relaxed text-[var(--muted-foreground)]">{{ f.a }}</p></div>
                         </div>
                     </div>
-                </div>
-            </section>
-
-            <!-- Terms -->
-            <section v-if="promo.terms" class="pp-faq" :class="showTerms && 'is-open'">
-                <button type="button" class="flex w-full items-center justify-between gap-3 p-4 text-left font-bold" :aria-expanded="showTerms" @click="showTerms = !showTerms">
-                    <span class="flex items-center gap-2"><Receipt class="h-4 w-4 text-[var(--lc-amber)]" /> Terms &amp; conditions</span>
-                    <ChevronDown class="h-4 w-4 transition-transform" :class="showTerms && 'rotate-180'" />
-                </button>
-                <div class="pp-collapse" :class="showTerms && 'is-open'">
-                    <div class="overflow-hidden"><p class="whitespace-pre-line px-4 pb-4 text-xs leading-relaxed text-[var(--muted-foreground)]">{{ promo.terms }}</p></div>
+                    <div v-if="promo.terms">
+                        <button type="button" class="pp-q" :aria-expanded="showTerms" @click="showTerms = !showTerms">
+                            <span class="flex items-center gap-2"><Receipt class="h-4 w-4 text-[var(--lc-amber)]" /> Terms &amp; conditions</span>
+                            <ChevronDown class="h-4 w-4 shrink-0 transition-transform" :class="showTerms && 'rotate-180'" />
+                        </button>
+                        <div class="pp-collapse" :class="showTerms && 'is-open'">
+                            <div class="overflow-hidden"><p class="whitespace-pre-line pb-4 text-xs leading-relaxed text-[var(--muted-foreground)]">{{ promo.terms }}</p></div>
+                        </div>
+                    </div>
                 </div>
             </section>
         </div>
@@ -343,43 +309,29 @@ const confetti = Array.from({ length: 18 }, (_, i) => ({
 }
 .pp-share:hover { background: rgba(255, 236, 214, 0.1); border-color: var(--lc-amber); }
 
-/* Hero */
-.pp-hero {
-    position: relative; overflow: hidden; border-radius: 26px; padding: 22px 20px; color: var(--acc-ink);
-    background: radial-gradient(120% 140% at 100% 0%, rgba(255, 255, 255, 0.28), transparent 55%), linear-gradient(135deg, var(--acc), color-mix(in srgb, var(--acc) 68%, #19120f));
-    box-shadow: var(--lc-shadow), 0 0 60px -20px var(--acc-glow);
-}
-.pp-beans {
-    position: absolute; inset: -40%; opacity: 0.12; transform: rotate(-12deg);
-    background-image: radial-gradient(ellipse 7px 10px at 50% 50%, currentColor 60%, transparent 62%); background-size: 34px 30px;
-    -webkit-mask-image: linear-gradient(90deg, transparent 30%, #000); mask-image: linear-gradient(90deg, transparent 30%, #000);
-}
-.pp-chip { display: inline-flex; align-items: center; gap: 5px; border-radius: 9999px; padding: 4px 10px; font-size: 11px; font-weight: 800; background: rgba(255, 255, 255, 0.22); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25); }
-.pp-headline { display: flex; align-items: center; gap: 14px; margin-top: 18px; padding: 14px; border-radius: 18px; background: rgba(255, 255, 255, 0.16); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22); }
-.pp-big {
-    display: grid; place-items: center; flex-shrink: 0; width: 64px; height: 64px; border-radius: 9999px;
-    font-family: Georgia, serif; font-size: 30px; color: var(--acc); background: #fff9ed;
-    box-shadow: 0 8px 18px -6px rgba(0, 0, 0, 0.45); transform: rotate(-8deg); animation: pp-thump 0.6s 0.4s cubic-bezier(0.3, 1.6, 0.5, 1) both;
-}
+/* Hero — flat colour block */
+.pp-hero { position: relative; overflow: hidden; border-radius: 20px; padding: 22px 20px; color: var(--acc-ink); background: var(--acc); }
+.pp-chip { display: inline-flex; align-items: center; gap: 5px; border-radius: 9999px; padding: 4px 10px; font-size: 11px; font-weight: 800; background: rgba(0, 0, 0, 0.12); }
+.pp-headline { display: flex; align-items: center; gap: 14px; margin-top: 18px; padding-top: 16px; border-top: 1px solid rgba(0, 0, 0, 0.12); }
+.pp-big { display: grid; place-items: center; flex-shrink: 0; width: 60px; height: 60px; border-radius: 9999px; font-family: Georgia, serif; font-size: 28px; color: var(--acc); background: #fff9ed; }
 
 /* Progress */
 .pp-progress { height: 6px; border-radius: 9999px; background: rgba(255, 236, 214, 0.1); overflow: hidden; }
-.pp-progress > div { height: 100%; border-radius: inherit; background: linear-gradient(90deg, #edc6a0, var(--lc-amber)); box-shadow: 0 0 12px rgba(207, 154, 101, 0.5); transition: width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.pp-progress > div { height: 100%; border-radius: inherit; background: var(--lc-amber); transition: width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
 
 /* Stepper */
 .pp-stepper {
-    display: grid; gap: 16px; padding: 16px; border-radius: 24px; touch-action: pan-y;
-    background: linear-gradient(180deg, #2a1e16, #1f1611); border: 1px solid rgba(255, 236, 214, 0.08); box-shadow: var(--lc-shadow);
+    display: grid; gap: 16px; padding: 16px; border-radius: 20px; touch-action: pan-y;
+    background: #221811; border: 1px solid rgba(255, 236, 214, 0.08);
 }
 @media (min-width: 640px) { .pp-stepper { grid-template-columns: 1fr 1fr; align-items: center; } .pp-controls { grid-column: 1 / -1; } }
 .pp-scene {
     position: relative; display: grid; place-items: center; height: 230px; border-radius: 18px; overflow: hidden;
-    background: radial-gradient(80% 70% at 50% 30%, rgba(207, 154, 101, 0.22), transparent 70%), #15100c;
-    box-shadow: inset 0 0 0 1px rgba(255, 236, 214, 0.06);
+    background: #16100c;
 }
 .pp-scene-inner { display: grid; place-items: center; width: 100%; height: 100%; }
 .pp-copy { min-height: 150px; }
-.pp-step-icon { display: grid; place-items: center; width: 42px; height: 42px; margin-bottom: 10px; border-radius: 14px; color: #1d140f; background: linear-gradient(145deg, #edc6a0, #cf9a65); box-shadow: 0 8px 18px -8px rgba(207, 154, 101, 0.8); }
+.pp-step-icon { display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 10px; border-radius: 12px; color: #1d140f; background: var(--lc-amber); }
 .pp-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .pp-nav {
     display: grid; place-items: center; width: 46px; height: 46px; border-radius: 9999px; color: #fff9ed;
@@ -388,7 +340,7 @@ const confetti = Array.from({ length: 18 }, (_, i) => ({
 .pp-nav:not(.is-primary):hover:not(:disabled) { border-color: var(--lc-amber); background: rgba(207, 154, 101, 0.1); }
 .pp-nav.is-primary:hover { filter: brightness(1.06); }
 .pp-nav:disabled { opacity: 0.3; }
-.pp-nav.is-primary { color: #1d140f; border: 0; background: linear-gradient(180deg, #e2b07c, #cf9a65 55%, #b9844f); box-shadow: 0 10px 22px -8px rgba(207, 154, 101, 0.7); }
+.pp-nav.is-primary { color: #1d140f; border: 0; background: var(--lc-amber); }
 .pp-nav.is-primary:active { transform: scale(0.95); }
 .pp-dot { width: 8px; height: 8px; border-radius: 9999px; background: rgba(255, 236, 214, 0.2); transition: all 0.3s; }
 .pp-dot.is-done { background: rgba(207, 154, 101, 0.55); }
@@ -433,30 +385,16 @@ const confetti = Array.from({ length: 18 }, (_, i) => ({
 .pp-qr { padding: 6px; border-radius: 10px; color: #19120f; background: #fff; }
 .pp-approved { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 9999px; font-size: 10px; font-weight: 900; color: #1f5a35; background: #cdebd6; animation: pp-thump 0.5s 0.6s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
 
-/* Mechanics */
-.pp-rule {
-    display: flex; width: 100%; align-items: flex-start; gap: 12px; padding: 14px; border-radius: 18px;
-    background: linear-gradient(180deg, #2a1e16, #211711); border: 1px solid rgba(255, 236, 214, 0.08); box-shadow: var(--lc-shadow);
-    transition: transform 0.2s, border-color 0.2s, background 0.2s, box-shadow 0.2s;
-}
-.pp-rule:hover { transform: translateY(-2px); border-color: rgba(207, 154, 101, 0.35); }
-.pp-rule:active { transform: scale(0.99); }
-.pp-rule-icon { display: grid; place-items: center; flex-shrink: 0; width: 36px; height: 36px; border-radius: 12px; color: var(--lc-amber); background: rgba(207, 154, 101, 0.12); transition: all 0.25s; }
-.pp-check { display: grid; place-items: center; flex-shrink: 0; width: 24px; height: 24px; border-radius: 9999px; color: transparent; border: 2px solid rgba(255, 236, 214, 0.25); transition: all 0.25s; }
-.pp-rule.is-read { border-color: rgba(127, 200, 154, 0.35); background: linear-gradient(180deg, #22281f, #1b2019); }
-.pp-rule.is-read .pp-rule-icon { color: #1f5a35; background: #9fd8b1; }
-.pp-rule.is-read .pp-check { color: #1f5a35; border-color: #9fd8b1; background: #9fd8b1; animation: pp-thump 0.4s cubic-bezier(0.3, 1.6, 0.5, 1); }
-.pp-allset {
-    position: relative; display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 14px; border-radius: 18px;
-    color: #1f5a35; background: linear-gradient(135deg, #e3f5e8, #b9e3c6); box-shadow: 0 14px 30px -12px rgba(31, 90, 53, 0.6);
-}
-.pp-allset-btn { flex-shrink: 0; padding: 9px 16px; border-radius: 12px; font-size: 13px; font-weight: 900; color: #fff; background: #2f7a4a; box-shadow: 0 8px 16px -8px rgba(31, 90, 53, 0.8); }
-.pp-confetti { position: absolute; left: 50%; top: 50%; width: 7px; height: 11px; border-radius: 2px; opacity: 0; animation: pp-burst 1s cubic-bezier(0.2, 0.8, 0.3, 1) forwards; }
-@keyframes pp-burst { 0% { opacity: 1; transform: translate(-50%, -50%) scale(0.6); } 100% { opacity: 0; transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y) + 50px)) rotate(var(--r)); } }
+/* Mechanics — flat grid, coloured flat icons */
+.pp-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; border-top: 1px solid rgba(255, 236, 214, 0.1); }
+@media (min-width: 560px) { .pp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; } }
+.pp-item { display: flex; align-items: flex-start; gap: 14px; padding: 16px 0; border-bottom: 1px solid rgba(255, 236, 214, 0.1); }
+.pp-icon { display: grid; place-items: center; flex-shrink: 0; width: 42px; height: 42px; border-radius: 12px; color: #fff; }
 
-/* FAQ / terms */
-.pp-faq { border-radius: 18px; background: linear-gradient(180deg, #2a1e16, #211711); border: 1px solid rgba(255, 236, 214, 0.08); box-shadow: var(--lc-shadow); transition: border-color 0.2s; }
-.pp-faq.is-open { border-color: rgba(207, 154, 101, 0.35); }
+/* FAQ — flat list */
+.pp-list { border-top: 1px solid rgba(255, 236, 214, 0.1); }
+.pp-list > div { border-bottom: 1px solid rgba(255, 236, 214, 0.1); }
+.pp-q { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0; text-align: left; font-weight: 700; }
 .pp-collapse { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.3s ease; }
 .pp-collapse.is-open { grid-template-rows: 1fr; }
 
