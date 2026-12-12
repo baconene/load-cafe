@@ -361,7 +361,10 @@ const hasEvents = computed(() => events.value.length > 0)
                 <textarea v-model="form.terms" rows="3" :class="field" />
             </div>
             <div class="flex items-center justify-between gap-3">
-                <label class="flex items-center gap-2 text-sm"><input v-model="form.accent_color" type="color" class="h-8 w-10 rounded border" /> Card color</label>
+                <label class="flex items-center gap-2 text-sm">
+                    <input v-model="form.accent_color" type="color" class="h-8 w-10 rounded border" />
+                    <span>Card color<span class="block text-[11px] text-muted-foreground">Very dark or light colors show as café amber</span></span>
+                </label>
                 <label class="flex items-center gap-2 text-sm"><input v-model="form.is_active" type="checkbox" /> Active</label>
             </div>
 

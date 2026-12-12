@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Link, router, useForm } from '@inertiajs/vue3'
+import { promoAccent } from '@/lib/promoColor'
 import { Stamp, Gift, CheckCircle2, AlertCircle, LogIn, UserPlus, Sparkles } from 'lucide-vue-next'
 
 export interface ReceiptPromoEvent {
@@ -58,7 +59,7 @@ function logout() {
     router.post('/customer/logout', { redirect: `/public/orders/${props.promo.token}` }, { preserveScroll: true })
 }
 
-const accent = (e: ReceiptPromoEvent) => e.accent_color || '#c99258'
+const accent = (e: ReceiptPromoEvent) => promoAccent(e.accent_color)
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 </script>
 

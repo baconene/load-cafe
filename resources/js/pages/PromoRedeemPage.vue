@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Head, useForm } from '@inertiajs/vue3'
+import { promoAccent } from '@/lib/promoColor'
 import { Gift, User, Mail, Phone, CheckCircle2, AlertCircle, Stamp, History } from 'lucide-vue-next'
 
 defineOptions({
@@ -27,7 +28,7 @@ const props = defineProps<{
 }>()
 
 const form = useForm({})
-const accent = props.event.accent_color || '#c99258'
+const accent = promoAccent(props.event.accent_color)
 
 function markClaimed() {
     form.post(props.redeemUrl, { preserveScroll: true })
